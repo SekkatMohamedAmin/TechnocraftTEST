@@ -108,3 +108,29 @@
 - Replaced `backend.app.*` imports with `app.*` across 28 files in `backend/app/`, `backend/alembic/env.py`, and `backend/tests/`.
 - Added `backend/.venv/Lib/site-packages/bea_paths.pth` (`..\..\..\..` and `..\..\..`) so standalone `ai.*` and `app.*` resolve cleanly from `backend/` or repo root without `sys.path` manipulation.
 - Verified `.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000` from `backend/`, `/health` (`200`), `/docs` (`200`), `/openapi.json` (10 routes), `pytest` (`26 passed`), and `pip check`.
+
+## 2026-11-27 — AI Task 12 Complete (Video Evidence Processing & Temporal Analysis)
+- Implemented streaming, memory-safe CPU video decoding & validation in `ai/liveness/video_decoder.py` (`validate_video_file`, `iter_sampled_video_frames` via `cap.grab()`/`cap.retrieve()`, timestamp preservation, explicit error codes).
+- Implemented `ai/liveness/temporal_analyzer.py` (`analyze_video_temporal_evidence`) running YuNet + `QualityAssessor` per sampled frame, measuring face-presence consistency and observable 2D bbox/landmark geometry changes without claiming PAD, 3D head-pose, or `LIVE`/`SPOOF`.
+- Added 8 comprehensive unit/integration tests in `ai/tests/test_video_temporal.py` (`46 passed in 8.34s` across `ai/tests/`, `pip check` clean).
+- Benchmarked 3.0s @ 30fps `480x480` video (`max_sampled_frames=6`) in `ai/evaluation/benchmark_video_cpu.py`: end-to-end avg `533.662 ms` (med `382.644 ms`, p95 `1171.458 ms`), peak RSS `70.38 MB`.
+
+## 2026-11-27 — Task 12A Complete (Independent Audit of Video Processing & Temporal Evidence)
+- Audited `video_decoder.py`, `temporal_analyzer.py`, `test_video_temporal.py`, and `benchmark_video_cpu.py`.
+- Fixed 4 defects: (1) VFR/unreliable `CAP_PROP_FRAME_COUNT <= 0` and lying-header EOF duration checks in `validate_video_file`/`iter_sampled_video_frames`; (2) monotonic timestamp fallback when `CAP_PROP_POS_MSEC` is non-monotonic/missing; (3) `validate_video_file` time included in `decode_ms`; (4) raised `min_face_presence_ratio` to `0.75` and blocked `PASS` on partial `DETECTOR_ERROR` in `temporal_analyzer.py`.
+- Added 2 multi-case edge regression tests in `ai/tests/test_video_temporal.py` (`48 passed in 9.26s`, `pip check` clean).
+
+## 2026-11-27 — Task 12A-Final Complete (Decoder Verification & Memory Sync)
+- Added `timestamp_source` (`"decoder"` vs `"estimated"`) to `SampledVideoFrame` and `FrameTemporalEvidence` so FPS-estimated fallback timestamps are explicitly distinguishable from container decoder timestamps.
+- Verified EOF duration calculation (`(last_seen_frame_idx + 1) / fps`) includes the final-frame interval, partial detector errors block `PASS`, and static/replayed video never yields `LIVE`/`SPOOF`.
+- Synchronized `docs/AI_PIPELINE.md` and `project_memory/` (`TECHNICAL_CONTEXT.md`, `KNOWN_ISSUES.md` `KI-11`, `PROGRESS_LOG.md`).
+
+## 2026-11-27 — Task 12B Complete (Fail-Closed Video Duration Validation)
+- Updated `ai/liveness/video_decoder.py` (`VideoStreamSummary`, `iter_sampled_video_frames`) so `estimated_duration_seconds` is strictly diagnostic and never satisfies `min_duration_seconds`; duration validation requires `reliable_duration_seconds` computed from `>= 2` strictly monotonic `"decoder"` timestamps with zero `"estimated"` fallbacks (otherwise failing closed with `INSUFFICIENT_EVIDENCE` / `UNRELIABLE_DURATION_TIMESTAMPS`).
+- Added `test_fail_closed_duration_validation_cases` in `ai/tests/test_video_temporal.py` covering reliable sufficient/insufficient duration, unreliable `0.0` timestamps, non-monotonic VFR timestamps, and misleading nominal FPS.
+- Updated `docs/AI_PIPELINE.md`, `docs/LIVENESS_RESEARCH.md`, and `project_memory/` (`CURRENT_STATE.md`, `KNOWN_ISSUES.md`, `PROGRESS_LOG.md`).
+
+## 2026-11-27 — Task 13A Complete (Biometric Dataset Research & Evaluation Design)
+- Researched LFW, CFP-FP, AgeDB, CALFW, CPLFW, and VGGFace2 licensing, provenance, scale, and domain gaps (`docs/DATASET_RESEARCH.md`); classified all 6 as non-commercial/research-only or legally ambiguous (none cleared for commercial production).
+- Designed identity-disjoint evaluation protocol (`docs/BIOMETRIC_EVALUATION_PLAN.md`) aligned with `ai/evaluation/evaluate.py` (calibration/test isolation, quality-stratified reporting, cluster-bootstrap CIs, Kaggle CPU fallback).
+- Updated `project_memory/` (`CURRENT_STATE.md`, `NEXT_ACTIONS.md`, `KNOWN_ISSUES.md`, `PROGRESS_LOG.md`). No datasets downloaded, no thresholds selected.

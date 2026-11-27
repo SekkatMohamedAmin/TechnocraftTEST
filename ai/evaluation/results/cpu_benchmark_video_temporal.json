@@ -1,0 +1,61 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "opencv_version": "4.11.0",
+    "opencv_threads": 4
+  },
+  "video_spec": {
+    "duration_s": 3.0,
+    "fps": 30.0,
+    "resolution": "480x480",
+    "max_sampled_frames": 6,
+    "warmup_runs": 2,
+    "measured_runs": 10,
+    "overall_status": "PASS"
+  },
+  "model_load_ms": 11.078,
+  "memory_mb": {
+    "rss_before_load": 34.39,
+    "rss_after_load": 36.63,
+    "rss_peak": 70.38
+  },
+  "stages": {
+    "decode": {
+      "avg_ms": 96.541,
+      "median_ms": 82.314,
+      "p95_ms": 157.651,
+      "std_ms": 31.101
+    },
+    "sampling": {
+      "avg_ms": 0.189,
+      "median_ms": 0.135,
+      "p95_ms": 0.437,
+      "std_ms": 0.159
+    },
+    "detection": {
+      "avg_ms": 428.71,
+      "median_ms": 295.549,
+      "p95_ms": 1003.845,
+      "std_ms": 294.787
+    },
+    "quality": {
+      "avg_ms": 3.876,
+      "median_ms": 3.769,
+      "p95_ms": 4.888,
+      "std_ms": 0.725
+    },
+    "temporal_analysis": {
+      "avg_ms": 0.359,
+      "median_ms": 0.281,
+      "p95_ms": 0.598,
+      "std_ms": 0.133
+    },
+    "end_to_end": {
+      "avg_ms": 533.662,
+      "median_ms": 382.644,
+      "p95_ms": 1171.458,
+      "std_ms": 326.289
+    }
+  }
+}

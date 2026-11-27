@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     supported_currency: str = "DZD"
     default_simulated_wallet_balance: str = "10000.00"
     payment_verification_max_age_minutes: int = 10
+    cors_allow_origins: list[str] = []
 
     model_config = SettingsConfigDict(
         env_prefix="BEA_",

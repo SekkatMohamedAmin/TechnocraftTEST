@@ -83,6 +83,7 @@
 ---
 
 ## 7. Final Decision & Explicit Non-Claims
-- **Decision**: **Option B — Keep PAD `UNAVAILABLE` (`HOLD — LEGAL UNCERTAINTY`) and continue with another research/engineering direction** (either obtain formal legal sign-off / collect a consented dataset, or proceed with parallel non-PAD engineering such as wallet/payment foundations while keeping `BIOMETRIC_APPROVED` disabled).
+- **Decision**: **Option B — Keep PAD `UNAVAILABLE` (`HOLD — LEGAL UNCERTAINTY`)**; passive anti-spoofing weights remain unintegrated.
+- **Task 12 / 12B Update (2026-11-27)**: Implemented standalone CPU-first streaming video validation (`ai/liveness/video_decoder.py`) with fail-closed duration validation (`reliable_duration_seconds` from monotonic decoder timestamps vs diagnostic `estimated_duration_seconds`) and observable 2D temporal facial evidence extraction (`ai/liveness/temporal_analyzer.py`). This verifies video integrity, face-presence consistency, and non-static 2D bbox/landmark variation (`PASS` / `FAIL` / `INSUFFICIENT_EVIDENCE` / `NOT_MEASURABLE` / `PROCESSING_ERROR`), **not** `LIVE`/`SPOOF` or PAD.
 - **Confidence**: **HIGH** on the licensing/legal-hold conclusion; **MEDIUM** on technical performance until evaluated locally on consented data.
-- **Explicit Non-Claims**: Not production-grade biometric authentication; no guaranteed deepfake or replay detection; not full KYC validation; no calibrated production threshold; no automatic biometric approval.
+- **Explicit Non-Claims**: Not production-grade biometric authentication; no PAD, deepfake, or replay-attack resistance; no 3D head-pose estimation; no fabricated liveness score; no automatic biometric approval.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.ai.verification_adapter import RealAIVerificationAdapter
@@ -22,6 +23,18 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         fixtures_enabled=active_settings.biometric_fixtures_enabled
     )
     app.state.payment_policy = DefaultPaymentAuthorizationPolicy()
+
+    cors_origins = active_settings.cors_allow_origins or (
+        ["*"] if active_settings.app_env.lower() == "development" else []
+    )
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     @app.exception_handler(BackendError)
     async def backend_error_handler(_: Request, exc: BackendError) -> JSONResponse:

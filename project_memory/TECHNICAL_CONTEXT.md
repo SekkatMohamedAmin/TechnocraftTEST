@@ -25,6 +25,6 @@
    - **Passive Anti-Spoofing**: MiniFASNetV2 / MiniFASNetV1SE ONNX (`Apache 2.0`, CPU benchmarked before any GPU recommendation)
    - **Optional Temporal/Head-Pose**: MediaPipe Face Landmarker (`Apache 2.0`, Python ≤3.12)
    - **InsightFace Note**: Code is MIT, but official weights are **Non-Commercial Research Only**—avoided.
-5. **KYC Capture & Decision Rules**:
-   - Session flow: `POST /api/v1/kyc/sessions` → `.../documents` (ID front/back + selfie-with-ID supporting evidence) → `.../liveness` (3–5s live video) → `.../biometric/verify` → `.../submit`.
-   - Three outcomes: `APPROVED`, `REJECTED`, `REVIEW` (experimentally calibrated thresholds).
+- **KYC Capture & Decision Rules**:
+   - Session flow: `POST /api/v1/kyc/sessions` → `.../documents` → `.../captures` → `.../biometric/verify` → `.../submit`.
+   - Video temporal evidence (`ai/liveness/video_decoder.py`, `temporal_analyzer.py`) provides 2D face-presence and non-static geometry checks (`PASS`/`FAIL`/`INSUFFICIENT_EVIDENCE`/`NOT_MEASURABLE`/`PROCESSING_ERROR`, never `LIVE`/`SPOOF`), while PAD remains `UNAVAILABLE` (`KI-08`), matching thresholds remain uncalibrated (`KI-04`), and backend payment authorization remains blocked (`409 BIOMETRIC_VERIFICATION_INSUFFICIENT`).

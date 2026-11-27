@@ -4,7 +4,7 @@
 **Current Phase**: Task 3E-A Complete (API Contract Reconciliation & Flutter Integration Readiness)
 
 ## What Currently Works
-- **AI Workspace (`ai/.venv`, Python 3.12.10)**: YuNet detection (`aspect_dynamic` + `letterbox`), `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py`, `benchmark_cpu.py`, and `ai/liveness/` sampling/PAD evaluation framework (`38 passed`).
+- **AI Workspace (`ai/.venv`, Python 3.12.10)**: YuNet detection (`aspect_dynamic` + `letterbox`), `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py`, `benchmark_cpu.py`, `ai/liveness/` fail-closed streaming video decoder (`video_decoder.py`), temporal facial evidence analyzer (`temporal_analyzer.py`), `benchmark_video_cpu.py`, PAD evaluation framework (`49 passed`), and documented dataset/evaluation plan (`docs/DATASET_RESEARCH.md`, `docs/BIOMETRIC_EVALUATION_PLAN.md`).
 - **Backend Workspace (`backend/.venv`, Python 3.12.10)**:
   - PyJWT HS256 auth + dev-only `POST /api/v1/auth/dev-login` (`user_a`, `user_b`, disabled by default).
   - KYC sessions (`owner_user_id`, Alembic `0001..0004`, `401`/`403`/`404` ownership, injected `Settings` TTL, `BEA_BIOMETRIC_FIXTURES_ENABLED=false` boundary, `RealAIVerificationAdapter` on still-image fixtures).

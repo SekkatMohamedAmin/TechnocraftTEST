@@ -9,4 +9,4 @@ Prioritized tasks with measurable acceptance criteria.
 - **Acceptance Criteria**: All backend tests (including OpenAPI contract tests) pass; no undocumented breaking schema changes.
 
 ## 2. [PARALLEL / GOVERNANCE] Multi-Subject Consented Data & PAD Legal/Training Path
-- Collect/prepare authorized multi-subject synthetic/consented evaluation data for `ai/evaluation/evaluate.py` (FAR/FRR/EER calibration) and resolve commercial PAD licensing or consented in-house model training (`KI-08`).
+- Review `docs/DATASET_RESEARCH.md` & `docs/BIOMETRIC_EVALUATION_PLAN.md`: approve non-commercial academic Kaggle CPU benchmark (e.g., CALFW/AgeDB-30) if desired, collect consented synthetic/team-volunteer ID+selfie pairs for `ai/evaluation/evaluate.py` (`KI-04`), and resolve commercial PAD licensing or consented in-house training (`KI-08`).

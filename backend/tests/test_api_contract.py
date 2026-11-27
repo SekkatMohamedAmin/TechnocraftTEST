@@ -119,3 +119,16 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
         "SUBMITTED",
         "EXPIRED",
     }
+
+
+def test_cors_preflight_allows_dev_login_options(client) -> None:
+    res = client.options(
+        "/api/v1/auth/dev-login",
+        headers={
+            "Origin": "http://10.80.214.27:57669",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,authorization",
+        },
+    )
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "*"
