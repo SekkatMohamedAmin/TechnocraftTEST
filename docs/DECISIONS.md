@@ -118,3 +118,10 @@
 - **Limitations (must be disclosed in the demo)**: this is NOT presentation-attack detection. It does not defeat a replayed matching recording, real-time deepfakes/reenactment, 3D masks, or camera/video injection. Yaw thresholds (0.20 / 0.08) are uncalibrated geometric heuristics, and no real head-turn video has been tested yet.
 - **Replay guess rate (computed)**: extra CENTER segments are tolerated (natural head swings pass through centre), so one pre-recorded video of the victim that pauses at centre between turns matches every challenge with the same LEFT/RIGHT order. Worst case per attempt: length 4 = 3/14 (21%; 51% over 3 attempts), **length 5 (default) = 4/30 (13%; 35% over 3 attempts)**, length 6 = 6/62 (10%; 26%). Requiring exact CENTER placement would cut this to 1/30 per attempt but is expected to raise false rejects; revisit once real recordings exist.
 - **Alternatives Considered**: (a) stay fail-closed with rejection-only demo; (c) clear a licence for MiniFASNet PAD weights (still open as `KI-08`).
+
+## DEC-016 — Flutter App at Repository Root; `front` Integrated with `feature/backend-ai`
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (user-requested integration; layout chosen by the mobile developer on `front`)
+- **Context**: `front` (Boukhari Abdallah Yasser) moved the Flutter app to the repository root, branched from `main` before the backend/AI work. `AGENTS.md`, `.gitignore`, and the docs expected `mobile/flutter_app/`.
+- **Decision**: Keep the developer's root layout (`lib/`, `test/`, `assets/`, `android/`, `ios/`, `web/`, `pubspec.yaml`). Merge `front` into `integrate/front-backend` (based on `feature/backend-ai`). Combine `.gitignore`: keep all Python, model, database, biometric-media and `.env` rules, and add root-level Flutter rules. Combine `README.md`: project overview plus the mobile run guide. Update path references in `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/REQUIREMENTS_TRACEABILITY.md`.
+- **Alternatives Considered**: Moving the app into `mobile/flutter_app/` (rejected for now: it would rewrite another developer's just-published work without coordination).

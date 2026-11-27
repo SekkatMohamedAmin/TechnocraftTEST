@@ -16,7 +16,7 @@ Prioritized tasks with measurable acceptance criteria.
 ## 3. [P0] Separate payment step-up from KYC onboarding
 - Add a post-enrollment verification for payments (a challenge plus a match against the enrolled template), so a payment no longer has to happen inside the KYC session before `/submit`. This needs users/accounts and enrollment (`biometric_templates`).
 
-## 4. [P0] Flutter golden path against the real API
-- Blocked until the app's location and owner are confirmed. Integrate the challenge → record → `PUT` video → verify → pay flow, following `docs/API_CONTRACT.md` sections 2.6a, 2.6b and 6.2.
+## 4. [P0] Flutter golden path against the real API (owner: Boukhari Abdallah Yasser, app at repo root)
+- Coordinate with the owner: add the challenge UI, video recording and raw-body `PUT` upload, then verify and pay (`docs/API_CONTRACT.md` §2.6a, 2.6b, 6.2; `KI-21`). Confirm `assets/face.jpg` provenance (`KI-20`). Run `flutter analyze` / `flutter test` on a machine with the Flutter SDK.
 
 ## 5. [Governance] PAD licensing (`KI-08`) and evaluation dataset (`KI-04`)

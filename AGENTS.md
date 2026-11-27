@@ -27,7 +27,7 @@ Every agent session MUST complete these steps before proposing or making changes
   1. AI biometric pipeline (`ai/`)
   2. Reliable end-to-end KYC pipeline
   3. Backend security and authorization (`backend/`)
-  4. Mobile integration (`mobile/flutter_app/`)
+  4. Mobile integration (Flutter app at repository root: `lib/`, `pubspec.yaml`)
   5. Evaluation and technical evidence (`ai/evaluation/`)
   6. Professional UX, business presentation, and P1/P2 features (only after P0 is stable)
 - **Team Rule**: If a proposed feature does not improve the core biometric/KYC pipeline, security, golden demo, or explicit requirements—or risks P0—**cut it**.

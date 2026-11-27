@@ -27,7 +27,7 @@
 - ID document image upload (documents are still allowlisted fixtures).
 - Users/accounts/enrollment, `POST /auth/login`, PIN fallback, merchant QR payload, transaction history, `GET /audit/events`.
 - A separate payment step-up verification: today's payment reuses the KYC session.
-- The Flutter app: not in this repo, and the `feature/flutter-app` branch is not on the remote.
+- Flutter app (from `front`) uses only the legacy fixture `/captures` flow, not the active challenge; it has not been built or tested on this machine (no Flutter SDK).
 
 ## Blockers
 - **Flutter app location and ownership**: unknown (asked the user).

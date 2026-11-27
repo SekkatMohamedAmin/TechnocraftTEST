@@ -147,3 +147,8 @@
 - Docs: `docs/API_CONTRACT.md` §2.6a/2.6b/2.7/3.1/5/6.2/7, `docs/DECISIONS.md` DEC-015 (incl. computed replay guess rates → default challenge length 5).
 - Independent security review agent stalled once (watchdog); resumed.
 - Independent security review (resumed) results: fixed H1 (atomic `BIOMETRIC_PENDING → VERIFYING` claim; concurrent verify now 409, evidence processed once; errors never leave `VERIFYING`), L2 (observed pose sequence no longer returned to clients), M3 (`active_challenge` refused unless `BEA_APP_ENV` is `development`/`demo`). Recorded H2, M1, M2, M4, L1 as `KI-14`, `KI-16`..`KI-19`. Suites: backend 51 passed, AI 86 passed.
+
+## 2026-11-27 — Integrated `front` (Flutter app) with `feature/backend-ai` (DEC-016)
+- Created `integrate/front-backend` from `feature/backend-ai` and merged `origin/front` (`be88c31`). Conflicts were only in `.gitignore` (theirs had dropped every Python/model/`.env` rule; combined) and `README.md` (combined).
+- Checked the app's API usage against the contract: dev-login, KYC (`/documents`, legacy `/captures`, `/biometric/verify`, `/submit`), `/wallet` and `/payments/authorize` all match; the new actions and the `VERIFYING` state are tolerated. The app does not yet use the active challenge (`KI-21`). Flagged `assets/face.jpg` provenance (`KI-20`).
+- Updated Flutter path references (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, project memory). Suites on the merged tree: AI 86 passed, backend 51 passed. Flutter was not built (no SDK).

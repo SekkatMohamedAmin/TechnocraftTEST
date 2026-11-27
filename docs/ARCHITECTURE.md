@@ -4,7 +4,7 @@
 The system is organized into three strictly separated layers: **Flutter Mobile App**, **FastAPI Backend**, and **Standalone AI Biometric Module**, backed by a relational **Database**.
 
 ```text
-Flutter Mobile Application (mobile/flutter_app/)
+Flutter Mobile Application (repository root: lib/)
   Onboarding (Session, ID Front/Back, Selfie-with-ID, 3-5s Video)
   Authentication | Wallet | QR Payment | Payment Authorization
           │
@@ -24,7 +24,7 @@ KYC Module          Database        Biometric Module   Payment Module
 
 ## 2. Modularity Principles (PDF Section 5)
 1. **Strict Separation of Concerns**:
-   - Mobile interface (`mobile/flutter_app/`) handles camera capture (ID front/back, selfie-with-ID, guided 3–5s video), UX, and API calls. It never owns authorization decisions.
+   - Mobile interface (Flutter app at repository root, `lib/`) handles camera capture (ID front/back, selfie-with-ID, guided 3–5s video), UX, and API calls. It never owns authorization decisions.
    - Backend (`backend/app/`) is authoritative: it manages KYC sessions, temporary raw biometric media lifecycle, business logic, persistence, token issuance, authorization, and audit logging.
    - AI (`ai/`) is a first-class, independently executable and testable Python package.
 2. **Inference Location Flexibility (PDF Section 14)**:
@@ -44,7 +44,7 @@ bea/
 │   └── TECHNOCRAFT ENSIA × BEA.pdf
 ├── ai/                  # Phase 1-2: Standalone biometric pipeline & evaluation
 ├── backend/             # Phase 1-3: Single modular FastAPI service
-├── mobile/flutter_app/  # Phase 1-4: Flutter mobile application
+├── lib/ android/ ios/ web/  # Flutter mobile application (repository root, DEC-016)
 ├── data/synthetic/      # Authorized synthetic/public/consented test data
 └── docker-compose.yml   # Local deployment orchestration (when ready)
 ```
