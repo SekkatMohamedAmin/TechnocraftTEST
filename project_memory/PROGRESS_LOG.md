@@ -1,0 +1,93 @@
+# Progress Log
+
+## 2026-11-26 — Infrastructure Adaptation: CPU-First Local + Optional Kaggle Workflow
+- Adapted development and evaluation workflow for 16 GB RAM CPU-first local execution (no CUDA, PyTorch GPU, or `onnxruntime-gpu`), using **OpenCV DNN CPU** for the initial YuNet + SFace prototype.
+- Created `notebooks/README.md` establishing that exploratory/Kaggle notebooks live in `notebooks/` while all reusable AI logic stays in `ai/`.
+- Updated `ai/requirements.txt` to minimal CPU-only packages (`numpy`, `opencv-python`, `pytest`, `psutil`).
+- Added reproducible CPU benchmark requirements (model load time, inference latency, processing time per image, RAM usage) and Kaggle CPU compatibility to `docs/DEVELOPMENT_WORKFLOW.md` and `docs/TESTING_AND_EVALUATION.md`.
+- Recorded `DEC-013` in `docs/DECISIONS.md` and updated `project_memory/TECHNICAL_CONTEXT.md` and `project_memory/NEXT_ACTIONS.md`.
+- Held off installing Python 3.12, packages, and model weights pending user approval.
+
+## 2026-11-26 — Task 01: Finalize KYC Decisions & Investigate Biometric Stack
+- Resolved open product/architecture questions (`OQ-02`, `OQ-05`, `OQ-08`) and recorded `DEC-007` through `DEC-012`.
+- Updated `docs/` (`PROJECT_OVERVIEW.md`, `REQUIREMENTS_TRACEABILITY.md`, `AI_PIPELINE.md`, `API_CONTRACT.md`, `ARCHITECTURE.md`, `SECURITY_AND_PRIVACY.md`, `OPEN_QUESTIONS.md`) and created `docs/MODEL_SELECTION.md`.
+- Scaffolded `ai/` directory structure and `data/synthetic/`.
+
+## 2026-11-26 — Task 00: Project Initialization, Engineering Standards & Agentic Workspace
+- Inspected repository and read `src/TECHNOCRAFT ENSIA × BEA.pdf` (v1.0).
+- Created `AGENTS.md`, `GEMINI.md`, updated `README.md`, and initialized `docs/` and `project_memory/`.
+
+## 2026-11-27 — Environment Setup Complete (Python 3.12 + CPU-Only `ai/.venv`)
+- Installed Python `3.12.10` x64 alongside global Python `3.14.4` (`PrependPath=0`; global `python` remains `3.14.4`).
+- Created isolated `ai/.venv` (186.48 MB) and installed `ai/requirements.txt`: `numpy 2.2.6`, `opencv-python 4.11.0.86`, `pytest 8.4.2`, `psutil 6.1.1`.
+- Verified `pip check` (`No broken requirements found.`), `FaceDetectorYN: True`, `FaceRecognizerSF: True`, `DNN_BACKEND_OPENCV: 3`, `DNN_TARGET_CPU: 0`, `CUDA devices: 0`, and minimal imports (`cv2, numpy, psutil, pytest, ai`).
+- Added `.gitignore` to exclude `.venv/`, `__pycache__/`, and large model binaries.
+
+## 2026-11-27 — CPU Benchmark Adapted for Intel Core i5-4310M (2C/4T, 2.70 GHz, 16 GB RAM)
+- Updated `docs/TESTING_AND_EVALUATION.md`, `project_memory/TECHNICAL_CONTEXT.md`, and `project_memory/NEXT_ACTIONS.md` with hardware-specific benchmark rules: sequential inference first, separate init vs. warm-up avg/p95 latency, `320x320` vs. `640x640` resolution checks, RAM RSS tracking, small local batches (with Kaggle CPU fallback for larger evaluations), and sampled frames for video liveness.
+
+## 2026-11-27 — Task 02: Milestone 1 Complete (CPU-First YuNet + SFace Detection & Matching)
+- Downloaded and SHA-256 verified `face_detection_yunet_2023mar.onnx` (232,589 bytes, MIT) and `face_recognition_sface_2021dec.onnx` (38,696,353 bytes, Apache 2.0) in `ai/models/`.
+- Downloaded 3 MIT-licensed public test portraits (`person_a_1.jpg`, `person_a_2.jpg`, `person_b_1.jpg`) into `data/synthetic/`.
+- Implemented `ai/detection/face_detector.py`, `ai/recognition/face_recognizer.py`, `ai/matching/similarity.py`, `ai/pipeline/match_experiment.py`, `ai/evaluation/benchmark_cpu.py`, and `ai/README.md`.
+- Implemented 10 tests in `ai/tests/` (`test_face_detector.py`, `test_face_recognizer.py`, `test_similarity.py`, `test_match_experiment.py`) — all `10 passed in 7.11s`.
+- Ran sequential CPU benchmark on Intel Core i5-4310M: `640x640` pair total avg `196.29 ms` (p95 `230.94 ms`), RSS `154.51 MB`, same-person cosine similarity `0.7099` vs. different-person `0.0451`. Observed that `320x320` missed the face in `person_b_1.jpg` (`2204x970` wide shot).
+- Updated `docs/REQUIREMENTS_TRACEABILITY.md`, `project_memory/CURRENT_STATE.md`, `project_memory/NEXT_ACTIONS.md`, and `project_memory/KNOWN_ISSUES.md`.
+
+## 2026-11-27 — Task 03: Milestone 1.5 Complete (Detection Robustness & Evaluation Framework)
+- Diagnosed `320x320` miss on `person_b_1.jpg` (`970x2204`, `ar=0.440`): square `squash` resize distorted aspect ratio by `2.27x`, dropping YuNet confidence from `0.9344` to `0.89984` (below `0.90`).
+- Implemented `preprocess_for_detection()` in `ai/detection/face_detector.py` with `aspect_dynamic` (default) and `letterbox` modes; `person_b_1.jpg` now detects at `320` (`score=0.9109`) and `640` (`score=0.9265`).
+- Expanded `ai/tests/test_face_detector.py` (aspect ratios, small/large faces, severe blur, multiple/no/invalid faces) and added `ai/tests/test_evaluate.py` — all `18 passed in 3.53s`.
+- Implemented `ai/evaluation/evaluate.py` (multi-identity pairing, ROC/AUC, FAR/FRR sweep, EER, identity-disjoint splitting); verified on `data/synthetic/` (`PENDING_DATA`, `eer: null` suppressed).
+- Extended `ai/evaluation/benchmark_cpu.py` to 3 warm-up + 100 sequential runs (`avg`, `median`, `p95`, `std`, RSS); `640x640` `aspect_dynamic` averaged `155.49 ms` / p95 `204.95 ms` per pair (`146.18 MB` RSS).
+
+## 2026-11-27 — Task 04: Correctness Audit Complete (24/24 Tests Passing)
+- Audited `face_detector.py`, `face_recognizer.py`, `similarity.py`, `evaluate.py`, and `benchmark_cpu.py`.
+- Added explicit numeric-dtype guard in `ai/matching/similarity.py` (`np.issubdtype(..., np.number)`).
+- Diagnosed `320x320` benchmark variance via order-swapped controlled run (`320_then_640` vs `640_then_320`): `320x320` median (`126.07 ms`) is faster than `640x640` (`157.74 ms`), and first-block CPU/threadpool ramp + OS jitter caused the higher `320x320` p95/std. Added `opencv_threads` logging and `warmup_runs=5` default to `benchmark_cpu.py`.
+- Added 6 audit tests (coordinate round-trip & letterbox consistency, consecutive mixed dimensions/landscape, alignment invariance across preprocessing modes, NaN/Inf/bool/scale-invariance similarity tests, overlapping ROC/EER & threshold direction, exact pair counts) — **`24 passed in 6.74s`**.
+- Documented `MIN_IDENTITIES_FOR_EER`/`MIN_PAIRS_PER_CLASS_FOR_EER` structural-guard limitation in `docs/TESTING_AND_EVALUATION.md`.
+
+## 2026-11-27 — Task 05: Milestone 2A Complete (Face Image Quality Assessment)
+- Implemented `ai/quality/quality_assessor.py` (`QualityAssessor`, `QualityMetric`, `QualityResult`) with rule-based checks for bbox dimensions, relative face size, canonical `112x112` Laplacian sharpness, luminance brightness, 5-pt landmark roll/yaw proxy, and boundary visibility, returning `ACCEPTABLE`, `RETAKE_REQUIRED`, or `REVIEW` without arbitrary weighted scores.
+- Integrated optional `quality_assessor` gate (with `allow_unacceptable_quality` diagnostic flag) into `ai/pipeline/match_experiment.py`.
+- Added 7 deterministic and integration tests in `ai/tests/test_quality.py` — full suite: **`31 passed in 4.52s`**.
+- Benchmarked on Intel Core i5-4310M (`--warmup 5 --runs 100`): standalone quality avg `1.037 ms` (med `0.835 ms`, p95 `1.818 ms`); quality-gated pair `640x640` avg `146.58 ms` (med `120.88 ms`, RSS `153.03 MB`).
+
+## 2026-11-27 — Task 06: Milestone 2B (Passive Anti-Spoofing Research & Liveness Framework)
+- Audited `MiniFASNetV2`, `MiniFASNetV1SE` (`minivision-ai/Silent-Face-Anti-Spoofing`, Apache-2.0 code, undocumented training-data provenance), and `anti-spoof-mn3` (Intel OMZ, MIT weights trained on non-commercial `CelebA-Spoof`). Marked all three as HOLD pending legal review; no unverified weights downloaded.
+- Verified `onnxruntime-1.32.0-cp312-win_amd64` CPU wheel availability via `pip install --dry-run onnxruntime`.
+- Documented findings in `docs/LIVENESS_RESEARCH.md` and `docs/MODEL_SELECTION.md`.
+- Implemented `ai/liveness/` interfaces (`types.py`), CPU video frame sampler (`video_sampler.py` for 1/3/5/10 frames + redundant-frame filtering), PAD metrics (`evaluation.py`: APCER, BPCER, ACER), and unit tests (`ai/tests/test_liveness_framework.py`).
+
+## 2026-11-27 — Task 07: Milestone 3A Complete (FastAPI Backend Skeleton & KYC Session Management)
+- Created isolated `backend/.venv` (Python 3.12.10) with FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic, HTTPX, and Pytest.
+- Implemented `backend/app/` modular structure (`core/`, `db/`, `models/`, `schemas/`, `api/v1/`, `services/`, `ai/verification_adapter.py`) and `alembic/versions/0001_initial_kyc_tables.py` (`kyc_sessions`, `audit_events`).
+- Implemented server-authoritative 8-state KYC lifecycle (`CREATED`..`EXPIRED`), strict `extra="forbid"` schemas rejecting forged `verified`/`state` fields, session expiry (`410`), and `AuditEvent` logging.
+- Verified `pip check`, `alembic upgrade head`, and `pytest backend/tests -v`.
+- Updated `README.md`, `docs/BACKEND_DESIGN.md`, `docs/API_CONTRACT.md`, `docs/SECURITY_AND_PRIVACY.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, and `project_memory/`.
+
+## 2026-11-27 — Task 08: Milestone 3B Complete (FastAPI ↔ Real AI Verification Integration)
+- Installed CPU-only `numpy 2.2.6`, `opencv-python 4.11.0.86`, `psutil 6.1.1` in `backend/.venv`.
+- Implemented `backend/app/ai/fixture_registry.py` (allowlisted fixture IDs, path-traversal/size/format guards, no exposed filesystem paths) and `RealAIVerificationAdapter` in `backend/app/ai/verification_adapter.py` (reusing app-level YuNet + QualityAssessor + SFace behind a sequential `threading.Lock()`).
+- Updated `backend/app/schemas/kyc.py`, `backend/app/services/kyc_service.py`, `backend/app/main.py`, and `backend/app/api/v1/kyc.py`: `EVIDENCE_COLLECTED`, `INSUFFICIENT_EVIDENCE`, and `PROCESSING_ERROR` all route to `MANUAL_REVIEW` (never `BIOMETRIC_APPROVED`).
+- Added `backend/tests/test_ai_integration.py` and updated `test_kyc_api.py` — **`10 passed in 4.49s`**.
+- Measured 10 sequential requests on i5-4310M: `model_load_ms=131.95 ms`, warm API median `261.14 ms` (AI `234.41 ms`), RSS `80.43 → 185.52 MB`.
+
+## 2026-11-27 — Task 09: Milestone 3C Complete (JWT Auth, Session Ownership & Security Boundary)
+- Installed `PyJWT 2.15.1` in `backend/.venv` and implemented `backend/app/security/` (`jwt.py`, `users.py`, `deps.py`) + `backend/app/api/v1/auth.py` (`POST /api/v1/auth/dev-login`, disabled by default).
+- Added `owner_user_id` to `KYCSession` via Alembic migration `0002_add_session_owner.py`; enforced `401`/`403`/`404` ownership checks on all `/api/v1/kyc/sessions/*` endpoints and logged `UNAUTHORIZED_ACCESS_ATTEMPT` in `audit_events`.
+- Added `BEA_BIOMETRIC_FIXTURES_ENABLED=false` default security boundary in `Settings` and `RealAIVerificationAdapter`.
+- Added `backend/tests/test_auth_and_ownership.py` and updated `conftest.py`, `test_kyc_api.py`, `test_ai_integration.py` — **`14 passed in 5.81s`**.
+- Ran 40-request warm sequential benchmark on i5-4310M: `API_verify` med `203.76 ms` (p95 `765.79 ms`), `AI_pipeline` med `167.74 ms` (p95 `338.35 ms`), `Fixture_decode_2x` med `22.27 ms`, RSS `80.99 → 122.17 → 191.12 MB`.
+
+## 2026-11-27 — Task 10: Liveness / PAD Research, Decision Gate & RSS Diagnostic
+- Completed rigorous licensing, technical, threat-model, and dataset audit in `docs/LIVENESS_RESEARCH.md` and `docs/MODEL_SELECTION.md`.
+- Classified `MiniFASNetV2`, `MiniFASNetV1SE`, and `anti-spoof-mn3` as `HOLD — LEGAL UNCERTAINTY`; classified `CelebA-Spoof`, `OULU-NPU`, `Replay-Attack`, `CASIA-FASD`, `LCC-FASD`, and `NUAA` as `EVALUATION ONLY — NOT PRODUCTION DATA`.
+- Decision: **Option B** — keep `passive_anti_spoofing = UNAVAILABLE` and `BIOMETRIC_APPROVED` disabled; do not integrate unverified/legally-uncertain weights.
+- Ran `0 → 1 → 10 → 25 → 50 → 100` sequential RSS diagnostic on `RealAIVerificationAdapter` + `TestClient`: `81.34 → 122.49 → 183.90 → 185.65 → 185.71 → 186.06 → 186.28 MB` — RSS stabilizes flat; no memory leak established.
+
+## 2026-11-27 — Task 11: Milestone 3D Complete (Simulated Wallet & Secure Payment Authorization)
+- Added `Wallet` and `Payment` ORM models (`Numeric(14, 2)` Decimal, non-negative balance constraint) and Alembic migration `0003_wallet_and_payments.py` (making `audit_events.session_id` nullable with `actor_user_id`, `resource_type`, `resource_id`).
+- Implemented `wallet_service.py`, `payment_policy.py` (`DefaultPaymentAuthorizationPolicy` with ownership, freshness, and authoritative biometric gate), `payment_service.py` (atomic single-transaction debit + `with_for_update()` + conditional `WHERE balance >= amount`), `GET /api/v1/wallet`, and `POST /api/v1/payments/authorize`.
+- Added `backend/tests/test_wallet_and_payments.py` covering auth, wallet isolation, Decimal validation, forgery rejection, cross-user session ownership (`403`), freshness (`409`), high-similarity biometric payment blocking (`409 BIOMETRIC_VERIFICATION_INSUFFICIENT`), and concurrent double-spend protection (`ThreadPoolExecutor`).

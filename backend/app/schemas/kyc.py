@@ -1,0 +1,88 @@
+"""Pydantic v2 request and response schemas for KYC session management.
+
+All request models use `extra='forbid'` to reject client-supplied forged fields
+such as `{"verified": true}` or `{"state": "BIOMETRIC_APPROVED"}`.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class StrictRequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CreateSessionRequest(StrictRequestModel):
+    applicant_ref: Optional[str] = Field(default=None, max_length=128)
+
+
+class SubmitDocumentsRequest(StrictRequestModel):
+    document_type: str = Field(..., min_length=2, max_length=64)
+    front_fixture_ref: str = Field(..., min_length=1, max_length=64)
+    back_fixture_ref: str = Field(..., min_length=1, max_length=64)
+    document_country: str = Field(default="DZ", min_length=2, max_length=8)
+
+
+class SubmitCapturesRequest(StrictRequestModel):
+    selfie_with_id_ref: str = Field(..., min_length=1, max_length=64)
+    live_video_ref: str = Field(..., min_length=1, max_length=64)
+    video_duration_seconds: float = Field(..., ge=1.0, le=30.0)
+    capture_source: Literal["in_app_camera", "synthetic_fixture"] = "in_app_camera"
+
+
+class SubmitDossierRequest(StrictRequestModel):
+    personal_information: dict[str, Any] = Field(default_factory=dict)
+
+
+class ComponentCheckResult(BaseModel):
+    status: Literal["PASS", "FAIL", "WARNING", "UNAVAILABLE", "NOT_IMPLEMENTED", "NOT_MEASURABLE"]
+    measurable: bool
+    score: Optional[float] = None
+    detail: str
+
+
+class VerificationOutcomeResponse(BaseModel):
+    verification_id: str
+    overall_status: Literal[
+        "EVIDENCE_COLLECTED",
+        "INSUFFICIENT_EVIDENCE",
+        "PROCESSING_ERROR",
+        "MANUAL_REVIEW",
+        "UNAVAILABLE",
+        "APPROVED",
+        "REJECTED",
+    ]
+    face_detection: ComponentCheckResult
+    image_quality: ComponentCheckResult
+    identity_similarity: ComponentCheckResult
+    passive_anti_spoofing: ComponentCheckResult
+    temporal_liveness: ComponentCheckResult
+    reason: str
+    ai_latency_ms: Optional[float] = None
+    executed_at: datetime
+
+
+class KYCSessionResponse(BaseModel):
+    session_id: str
+    owner_user_id: str
+    state: str
+    applicant_ref: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime
+    permitted_next_actions: list[str]
+    document_metadata: Optional[dict[str, Any]] = None
+    capture_metadata: Optional[dict[str, Any]] = None
+    verification_result: Optional[dict[str, Any]] = None
+    dossier_id: Optional[str] = None
+
+
+class SubmitDossierResponse(BaseModel):
+    session_id: str
+    dossier_id: str
+    state: str
+    submitted_at: datetime

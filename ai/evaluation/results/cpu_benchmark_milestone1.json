@@ -1,0 +1,47 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "processor": "Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",
+    "opencv": "4.11.0",
+    "numpy": "2.2.6",
+    "cuda_devices": 0
+  },
+  "model_loading": {
+    "yunet_load_ms": 31.24,
+    "sface_load_ms": 256.54,
+    "rss_before_mb": 34.48,
+    "rss_after_yunet_mb": 36.7,
+    "rss_after_sface_mb": 74.88
+  },
+  "resolutions": [
+    {
+      "resolution": "320x320",
+      "warmup_runs": 2,
+      "measured_runs": 10,
+      "detection_avg_ms": 14.42,
+      "detection_p95_ms": 17.49,
+      "recognition_avg_ms": 40.82,
+      "recognition_p95_ms": 51.09,
+      "pair_total_avg_ms": 122.92,
+      "pair_total_p95_ms": 146.6,
+      "same_person_similarity": 0.7229,
+      "diff_person_similarity": null,
+      "rss_during_infer_mb": 137.91
+    },
+    {
+      "resolution": "640x640",
+      "warmup_runs": 2,
+      "measured_runs": 10,
+      "detection_avg_ms": 54.68,
+      "detection_p95_ms": 64.94,
+      "recognition_avg_ms": 39.02,
+      "recognition_p95_ms": 49.06,
+      "pair_total_avg_ms": 196.29,
+      "pair_total_p95_ms": 230.94,
+      "same_person_similarity": 0.7099,
+      "diff_person_similarity": 0.0451,
+      "rss_during_infer_mb": 154.51
+    }
+  ]
+}

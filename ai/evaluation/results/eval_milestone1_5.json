@@ -1,0 +1,86 @@
+{
+  "identities_evaluated": 2,
+  "failed_images": [],
+  "genuine_distribution": {
+    "count": 1,
+    "mean": 0.7474,
+    "std": 0.0,
+    "min": 0.7474,
+    "p25": 0.7474,
+    "median": 0.7474,
+    "p75": 0.7474,
+    "max": 0.7474
+  },
+  "impostor_distribution": {
+    "count": 2,
+    "mean": 0.1724,
+    "std": 0.0826,
+    "min": 0.0898,
+    "p25": 0.1311,
+    "median": 0.1724,
+    "p75": 0.2137,
+    "max": 0.255
+  },
+  "sufficient_for_calibration": false,
+  "calibration_status": "PENDING_DATA (need >= 3 identities and >= 5 pairs/class)",
+  "roc_auc_eer": {
+    "status": "INSUFFICIENT_DATA",
+    "auc": 1.0,
+    "eer": null,
+    "eer_threshold": null,
+    "note": "EER suppressed because sample size is below minimum statistical threshold."
+  },
+  "threshold_sweep": [
+    {
+      "threshold": 0.3,
+      "far": 0.0,
+      "frr": 0.0
+    },
+    {
+      "threshold": 0.4,
+      "far": 0.0,
+      "frr": 0.0
+    },
+    {
+      "threshold": 0.5,
+      "far": 0.0,
+      "frr": 0.0
+    },
+    {
+      "threshold": 0.6,
+      "far": 0.0,
+      "frr": 0.0
+    },
+    {
+      "threshold": 0.7,
+      "far": 0.0,
+      "frr": 0.0
+    }
+  ],
+  "pairs": [
+    {
+      "identity_a": "person_a",
+      "identity_b": "person_a",
+      "path_a": "data\\synthetic\\person_a_1.jpg",
+      "path_b": "data\\synthetic\\person_a_2.jpg",
+      "is_genuine": true,
+      "similarity": 0.7473651120465573
+    },
+    {
+      "identity_a": "person_a",
+      "identity_b": "person_b",
+      "path_a": "data\\synthetic\\person_a_1.jpg",
+      "path_b": "data\\synthetic\\person_b_1.jpg",
+      "is_genuine": false,
+      "similarity": 0.08975469418628801
+    },
+    {
+      "identity_a": "person_a",
+      "identity_b": "person_b",
+      "path_a": "data\\synthetic\\person_a_2.jpg",
+      "path_b": "data\\synthetic\\person_b_1.jpg",
+      "is_genuine": false,
+      "similarity": 0.25498576856197486
+    }
+  ]
+}

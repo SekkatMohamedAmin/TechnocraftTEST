@@ -1,0 +1,7 @@
+# Minimal CPU-first packages for the standalone AI biometric workspace (Python 3.12)
+# OpenCV DNN runs YuNet + SFace on CPU without CUDA, PyTorch, or ONNX Runtime GPU.
+# Add CPU-only `onnxruntime` later only if needed for MiniFASNet anti-spoofing.
+numpy>=1.26,<2.3
+opencv-python>=4.10,<4.12
+pytest>=8.0,<9.0
+psutil>=6.0,<7.0

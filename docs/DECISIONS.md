@@ -1,0 +1,100 @@
+# Architectural & Technical Decisions
+
+> **Rule**: Never delete historical decisions. If a decision is superseded, mark its status as `SUPERSEDED by DEC-XXX` and explain why.
+
+---
+
+## DEC-001 — Use Pretrained Models Rather Than Training From Scratch
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (per PDF Section 12 & 26)
+- **Context**: Hackathon timeline requires a reliable, explainable, testable biometric pipeline without dataset collection or model training.
+- **Decision**: Use pretrained face detection, liveness/anti-spoofing, and face recognition embedding models, evaluated against explicit criteria (speed, accuracy, ONNX/TFLite compatibility, model size, licensing, integration ease, test reliability).
+- **Alternatives Considered**: Training a custom face recognition or liveness model from scratch (explicitly rejected in PDF Sec 26).
+
+## DEC-002 — Single Modular FastAPI Backend (No Microservices)
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (per PDF Section 18 & 26)
+- **Context**: Separating backend into multiple deployed microservices adds DevOps overhead and integration risk during a hackathon.
+- **Decision**: Build a single FastAPI application (`backend/app/`) with strictly separated modules (`api/`, `services/`, `models/`, `schemas/`, `security/`, `database/`) that can be extracted later if needed.
+- **Alternatives Considered**: Separate microservices for KYC, Biometrics, and Payments (rejected per PDF Sec 18).
+
+## DEC-003 — Standalone `ai/` Module Independent of Backend & Mobile
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (per PDF Section 5.3 & 14)
+- **Context**: AI logic hidden inside backend route handlers or Flutter UI cannot be evaluated independently or moved between on-device and server-side inference.
+- **Decision**: Isolate all AI components inside `ai/` (`detection/`, `liveness/`, `recognition/`, `matching/`, `pipeline/`, `evaluation/`, `tests/`) with a clean interface consumed by `backend/app/services/biometric_service.py`.
+- **Alternatives Considered**: Embedding inference directly inside FastAPI routes or relying on Flutter-only inference.
+
+## DEC-004 — API-First Development with Mocked Flutter Layer Initially
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (per PDF Section 5.2 & 21)
+- **Context**: Mobile and backend/AI development must proceed in parallel without blocking each other.
+- **Decision**: Define the REST API contract first (`docs/API_CONTRACT.md`). Flutter builds against a mock API client implementing the contract, then swaps to the real FastAPI endpoints at Checkpoint 3.
+- **Alternatives Considered**: Waiting for backend/AI completion before building Flutter screens.
+
+## DEC-005 — Backend-Owned Authorization (No Client-Side Boolean Trust)
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (per PDF Section 15 & 29)
+- **Context**: A compromised or spoofed mobile client could send `{"verified": true}` to bypass security.
+- **Decision**: The backend must never accept a client-supplied Boolean verification flag as proof. Biometric verification generates server-verified scores, a decision, and a persisted `verification_id` (`verification_events`) that subsequent endpoints validate server-side.
+- **Alternatives Considered**: Client-side verification with boolean flag sent to backend (explicitly forbidden by BEA spec).
+
+## DEC-006 — Root `AGENTS.md` + `GEMINI.md` as Native Antigravity Rules
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED
+- **Context**: Antigravity natively discovers `AGENTS.md` and `GEMINI.md` at the repository root. Creating a separate `.agents/rules/` copy of the same instructions would create redundant competing rule systems.
+- **Decision**: Use `AGENTS.md` as the single engineering contract and `GEMINI.md` as the concise Antigravity-specific pointer file, backed by `docs/` and `project_memory/`.
+- **Alternatives Considered**: Duplicating rules into `.agents/rules/*.md` (rejected to avoid redundancy).
+
+## DEC-007 — Session-Based KYC Capture Journey & Supporting Evidence Role
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01)
+- **Context**: The initial PDF outlined ID + selfie capture, leaving ambiguity about how selfie-with-ID and liveness relate.
+- **Decision**: Adopt a 7-step session-based KYC journey: (1) create session, (2) upload ID front & back, (3) capture selfie-with-ID as **supporting evidence** that the user holds the document, (4) capture a 3–5s guided live selfie video, (5) compare ID portrait against a suitable frame from the live video, (6) assess quality/similarity/liveness/evidence, (7) submit dossier only after backend verification.
+- **Alternatives Considered**: Single-step stateless upload of ID + still selfie (rejected because a still selfie is insufficient for liveness).
+
+## DEC-008 — Live Video as Liveness Source (Still Selfie Insufficient)
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01)
+- **Context**: A still selfie (including holding an ID) can be trivially spoofed with a printed photo or screen.
+- **Decision**: A still selfie is NOT sufficient evidence of liveness. The 3–5s guided live video is the source for liveness assessment and live-frame face comparison. Basic passive liveness does not claim to defeat sophisticated attacks.
+- **Alternatives Considered**: Still-image liveness only.
+
+## DEC-009 — Three-Way Biometric Decision Outcome (`APPROVED`, `REJECTED`, `REVIEW`)
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01; extends PDF Sec 6.1 `PASS`/`FAIL`)
+- **Context**: Real-world KYC pipelines encounter borderline quality or similarity cases where hard rejection causes poor UX while auto-approval risks false acceptance.
+- **Decision**: The Decision Engine returns `APPROVED`, `REJECTED`, or `REVIEW`, using experimentally calibrated thresholds (never invented).
+- **Alternatives Considered**: Binary `PASS`/`FAIL` only.
+
+## DEC-010 — Passive Anti-Spoofing + Temporal/Head-Pose Investigation
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01)
+- **Context**: Pure single-frame passive anti-spoofing has known limitations; a 3–5s guided video enables both frame-level passive anti-spoofing and basic temporal/head-pose consistency checks.
+- **Decision**: Investigate pretrained passive anti-spoofing models (e.g., MiniFASNet ONNX) and evaluate whether basic temporal/head-pose checks can complement them.
+- **Alternatives Considered**: Single-frame passive check only.
+
+## DEC-011 — Raw Biometric Data Retention Policy
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01)
+- **Context**: Retaining raw selfie videos and images unnecessarily increases privacy and breach risk.
+- **Decision**: Keep raw biometric data only as long as necessary for verification/session completion; persist only protected embeddings (`biometric_templates`) and score/decision audit logs (`verification_events`) long-term.
+- **Alternatives Considered**: Permanent storage of raw selfie videos.
+
+## DEC-012 — Proposed KYC Session REST API Flow
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Team Decision — Task 01; refines PDF Sec 20)
+- **Context**: The session-based capture journey requires staged uploads before final verification and dossier submission.
+- **Decision**: Adopt `POST /api/v1/kyc/sessions` → `.../documents` → `.../liveness` → `.../biometric/verify` → `.../submit` as the proposed v1 KYC API contract.
+- **Alternatives Considered**: Single-request `POST /api/v1/biometric/verify` for onboarding.
+
+## DEC-013 — CPU-First Local Inference & Optional Kaggle Notebook Workflow
+- **Date**: 2026-11-26
+- **Status**: ACCEPTED (Infrastructure Decision)
+- **Context**: Local development machine has 16 GB RAM and should not rely on heavy GPU workloads, CUDA, or PyTorch GPU. Computationally intensive experiments are run optionally on Kaggle Jupyter Notebooks.
+- **Decision**:
+  1. Design the initial YuNet + SFace prototype for **OpenCV DNN CPU** inference locally (no CUDA, PyTorch GPU, or `onnxruntime-gpu`).
+  2. Keep all reusable AI logic inside `ai/` so both local Python scripts and Kaggle CPU notebooks import the same functions; store exploratory notebooks in `notebooks/`.
+  3. Include a reproducible CPU benchmark (`ai/evaluation/benchmark_cpu.py`) measuring model load time, inference latency, processing time per image, and RAM usage before considering GPU acceleration (including for liveness/video).
+  4. Require explicit user approval after compatibility checks before installing Python 3.12, packages, or model weights.
+- **Alternatives Considered**: Requiring local GPU/CUDA or `onnxruntime-gpu` by default (rejected due to hardware constraints and unnecessary complexity).

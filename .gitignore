@@ -1,0 +1,17 @@
+# Virtual environments & caches
+ai/.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Model binaries & local databases (do not commit large weights or runtime DBs)
+ai/models/*.onnx
+ai/models/*.tflite
+ai/models/*.task
+*.db
+*.sqlite3
+
+# OS / IDE
+.DS_Store
+Thumbs.db

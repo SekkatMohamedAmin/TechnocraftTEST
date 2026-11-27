@@ -1,0 +1,137 @@
+"""Server-side payment biometric authorization policy."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Optional, Protocol
+
+from backend.app.core.config import Settings, settings as default_settings
+from backend.app.models.kyc_session import KYCSession, KYCState
+
+
+@dataclass(frozen=True)
+class PolicyDecision:
+    authorized: bool
+    reason: str
+    http_status: int
+    audit_event_type: str
+
+
+class PaymentAuthorizationPolicy(Protocol):
+    """Abstract policy deciding whether a verification session authorizes payment."""
+
+    def evaluate(
+        self,
+        actor_user_id: str,
+        session: Optional[KYCSession],
+        cfg: Settings,
+    ) -> PolicyDecision:
+        ...
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+class DefaultPaymentAuthorizationPolicy:
+    """Authoritative biometric payment policy.
+
+    Rejects payment authorization unless:
+    1. Verification session exists and belongs to the authenticated payer.
+    2. Session is not expired and verification evidence is fresh.
+    3. Authoritative state is BIOMETRIC_APPROVED with PASS on detection, quality,
+       identity similarity, passive anti-spoofing, and temporal liveness.
+    """
+
+    def evaluate(
+        self,
+        actor_user_id: str,
+        session: Optional[KYCSession],
+        cfg: Settings = default_settings,
+    ) -> PolicyDecision:
+        if session is None:
+            return PolicyDecision(
+                authorized=False,
+                reason="VERIFICATION_SESSION_NOT_FOUND",
+                http_status=404,
+                audit_event_type="PAYMENT_INVALID_VERIFICATION",
+            )
+
+        if session.owner_user_id != actor_user_id:
+            return PolicyDecision(
+                authorized=False,
+                reason="VERIFICATION_OWNERSHIP_VIOLATION",
+                http_status=403,
+                audit_event_type="PAYMENT_VERIFICATION_OWNERSHIP_VIOLATION",
+            )
+
+        now = datetime.now(timezone.utc)
+        if session.state == KYCState.EXPIRED.value or _ensure_utc(session.expires_at) <= now:
+            return PolicyDecision(
+                authorized=False,
+                reason="VERIFICATION_SESSION_EXPIRED",
+                http_status=409,
+                audit_event_type="PAYMENT_EXPIRED_VERIFICATION",
+            )
+
+        vr = session.verification_result
+        if not isinstance(vr, dict):
+            return PolicyDecision(
+                authorized=False,
+                reason="BIOMETRIC_VERIFICATION_INSUFFICIENT",
+                http_status=409,
+                audit_event_type="PAYMENT_BIOMETRIC_BLOCKED",
+            )
+
+        executed_at_raw = vr.get("executed_at")
+        if not isinstance(executed_at_raw, str):
+            return PolicyDecision(
+                authorized=False,
+                reason="BIOMETRIC_VERIFICATION_INSUFFICIENT",
+                http_status=409,
+                audit_event_type="PAYMENT_INVALID_VERIFICATION",
+            )
+
+        try:
+            executed_at = _ensure_utc(datetime.fromisoformat(executed_at_raw))
+        except ValueError:
+            return PolicyDecision(
+                authorized=False,
+                reason="BIOMETRIC_VERIFICATION_INSUFFICIENT",
+                http_status=409,
+                audit_event_type="PAYMENT_INVALID_VERIFICATION",
+            )
+
+        max_age = timedelta(minutes=cfg.payment_verification_max_age_minutes)
+        if now - executed_at > max_age:
+            return PolicyDecision(
+                authorized=False,
+                reason="VERIFICATION_EXPIRED_STALE",
+                http_status=409,
+                audit_event_type="PAYMENT_EXPIRED_VERIFICATION",
+            )
+
+        passive_status = (vr.get("passive_anti_spoofing") or {}).get("status")
+        temporal_status = (vr.get("temporal_liveness") or {}).get("status")
+        overall_status = vr.get("overall_status")
+
+        if (
+            session.state == KYCState.BIOMETRIC_APPROVED.value
+            and overall_status == "APPROVED"
+            and passive_status == "PASS"
+            and temporal_status == "PASS"
+        ):
+            return PolicyDecision(
+                authorized=True,
+                reason="PAYMENT_AUTHORIZED",
+                http_status=200,
+                audit_event_type="PAYMENT_AUTHORIZATION_SUCCEEDED",
+            )
+
+        return PolicyDecision(
+            authorized=False,
+            reason="BIOMETRIC_VERIFICATION_INSUFFICIENT",
+            http_status=409,
+            audit_event_type="PAYMENT_BIOMETRIC_BLOCKED",
+        )

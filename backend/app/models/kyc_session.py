@@ -1,0 +1,48 @@
+"""KYC session ORM model with server-authoritative state."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Optional
+
+from sqlalchemy import JSON, DateTime, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.app.db.base import Base
+
+
+class KYCState(str, Enum):
+    CREATED = "CREATED"
+    DOCUMENTS_SUBMITTED = "DOCUMENTS_SUBMITTED"
+    BIOMETRIC_PENDING = "BIOMETRIC_PENDING"
+    BIOMETRIC_APPROVED = "BIOMETRIC_APPROVED"
+    BIOMETRIC_REJECTED = "BIOMETRIC_REJECTED"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+    SUBMITTED = "SUBMITTED"
+    EXPIRED = "EXPIRED"
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class KYCSession(Base):
+    """Persistent KYC onboarding session."""
+
+    __tablename__ = "kyc_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    applicant_ref: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default=KYCState.CREATED.value)
+    document_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    capture_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    verification_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

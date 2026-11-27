@@ -1,0 +1,1 @@
+"""AI verification adapter boundary."""

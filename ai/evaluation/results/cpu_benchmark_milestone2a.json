@@ -1,0 +1,82 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "processor": "Intel64 Family 6 Model 60 Stepping 3, GenuineIntel",
+    "opencv": "4.11.0",
+    "opencv_threads": 4,
+    "numpy": "2.2.6",
+    "cuda_devices": 0
+  },
+  "images": {
+    "person_a_1": "910x1137",
+    "person_a_2": "626x1200",
+    "person_b_1": "970x2204"
+  },
+  "model_loading": {
+    "yunet_load_ms": 10.93,
+    "sface_load_ms": 106.38,
+    "rss_before_mb": 34.7,
+    "rss_after_yunet_mb": 36.95,
+    "rss_after_sface_mb": 75.19
+  },
+  "resolutions": [
+    {
+      "target_resolution": "320x320",
+      "resize_mode": "aspect_dynamic",
+      "actual_input_a": "256x320",
+      "actual_input_b": "167x320",
+      "warmup_runs": 5,
+      "measured_runs": 100,
+      "detection_avg_ms": 9.47,
+      "detection_median_ms": 8.83,
+      "detection_p95_ms": 13.58,
+      "detection_std_ms": 2.13,
+      "recognition_avg_ms": 26.51,
+      "recognition_median_ms": 23.73,
+      "recognition_p95_ms": 37.01,
+      "recognition_std_ms": 8.37,
+      "pair_total_avg_ms": 83.92,
+      "pair_total_median_ms": 76.5,
+      "pair_total_p95_ms": 118.8,
+      "pair_total_std_ms": 20.36,
+      "same_person_similarity": 0.7525,
+      "diff_person_similarity": 0.1201,
+      "rss_during_infer_mb": 139.92
+    },
+    {
+      "target_resolution": "640x640",
+      "resize_mode": "aspect_dynamic",
+      "actual_input_a": "512x640",
+      "actual_input_b": "334x640",
+      "warmup_runs": 5,
+      "measured_runs": 100,
+      "detection_avg_ms": 39.45,
+      "detection_median_ms": 36.94,
+      "detection_p95_ms": 62.46,
+      "detection_std_ms": 10.38,
+      "recognition_avg_ms": 34.29,
+      "recognition_median_ms": 33.66,
+      "recognition_p95_ms": 58.32,
+      "recognition_std_ms": 10.92,
+      "pair_total_avg_ms": 158.71,
+      "pair_total_median_ms": 153.34,
+      "pair_total_p95_ms": 243.55,
+      "pair_total_std_ms": 41.68,
+      "same_person_similarity": 0.7474,
+      "diff_person_similarity": 0.0898,
+      "rss_during_infer_mb": 147.39
+    }
+  ],
+  "quality_640x640": {
+    "standalone_avg_ms": 1.037,
+    "standalone_median_ms": 0.835,
+    "standalone_p95_ms": 1.818,
+    "standalone_std_ms": 0.389,
+    "pair_with_quality_avg_ms": 146.58,
+    "pair_with_quality_median_ms": 120.88,
+    "pair_with_quality_p95_ms": 321.15,
+    "pair_with_quality_std_ms": 82.33,
+    "rss_after_quality_mb": 153.03
+  }
+}
