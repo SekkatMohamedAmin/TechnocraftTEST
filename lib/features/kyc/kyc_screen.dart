@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../app/motion.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 
@@ -38,6 +39,7 @@ class _KycScreenState extends State<KycScreen> {
           .toList();
 
   Future<void> _run(Future<Map<String, dynamic>> Function() action) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -102,6 +104,7 @@ class _KycScreenState extends State<KycScreen> {
   );
 
   Future<void> _submitDossier() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -166,7 +169,10 @@ class _KycScreenState extends State<KycScreen> {
             label: const Text('Créer une session KYC'),
           )
         else ...[
-          _SessionCard(session: _session!),
+          Reveal(
+            change: (_sessionId, _session?['state']),
+            child: _SessionCard(session: _session!),
+          ),
           const SizedBox(height: 14),
           if (actions.contains('submit_documents'))
             _WorkflowStep(
@@ -258,7 +264,7 @@ class _KycScreenState extends State<KycScreen> {
                     ),
                   if (verification is Map<String, dynamic>) ...[
                     const SizedBox(height: 12),
-                    _VerificationResult(result: verification),
+                    Reveal(child: _VerificationResult(result: verification)),
                   ],
                 ],
               ),
@@ -291,7 +297,7 @@ class _KycScreenState extends State<KycScreen> {
         ],
         if (_error != null) ...[
           const SizedBox(height: 14),
-          _ErrorNotice(message: _error!),
+          Reveal(child: _ErrorNotice(message: _error!)),
         ],
       ],
     );

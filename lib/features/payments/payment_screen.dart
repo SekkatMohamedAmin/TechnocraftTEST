@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../app/motion.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import 'payment_authorize_request.dart';
@@ -12,10 +13,14 @@ class PaymentScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.verificationSessionId,
+    this.onAuthorized,
+    this.onVerify,
   });
 
   final ApiClient api;
   final String? verificationSessionId;
+  final VoidCallback? onAuthorized;
+  final VoidCallback? onVerify;
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
@@ -29,6 +34,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   bool _loading = false;
   String? _error;
   bool _blocked = false;
+  bool _needsVerification = false;
+  bool _uncertain = false;
+  bool get _finished => _result?['status'] == 'AUTHORIZED' || _uncertain;
   Map<String, dynamic>? _result;
 
   @override
@@ -40,7 +48,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   @override
   void didUpdateWidget(covariant PaymentScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.verificationSessionId != widget.verificationSessionId) {
+    if (!_loading &&
+        !_finished &&
+        oldWidget.verificationSessionId != widget.verificationSessionId) {
       _session.text = widget.verificationSessionId ?? '';
     }
   }
@@ -54,7 +64,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _authorize() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_loading || _finished || !_formKey.currentState!.validate()) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _loading = true;
       _error = null;
@@ -70,12 +81,45 @@ class _PaymentScreenState extends State<PaymentScreen> {
           verificationSessionId: _session.text.trim(),
         ).toJson(),
       );
-      if (mounted) setState(() => _result = response);
+      if (!mounted) return;
+      if (!const {'AUTHORIZED', 'REJECTED'}.contains(response['status']) ||
+          response['payment_id'] is! String ||
+          (response['payment_id'] as String).isEmpty ||
+          response['amount'] is! String ||
+          response['currency'] is! String ||
+          response['recipient_reference'] is! String) {
+        throw const ApiException(
+          statusCode: 0,
+          code: 'INVALID_RESPONSE',
+          message: 'Réponse de paiement incomplète.',
+        );
+      }
+      setState(() => _result = response);
+      if (response['status'] == 'AUTHORIZED') widget.onAuthorized?.call();
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
-          _error = error.message;
-          _blocked = error.code == 'BIOMETRIC_VERIFICATION_INSUFFICIENT';
+          _needsVerification = const {
+            'BIOMETRIC_VERIFICATION_INSUFFICIENT',
+            'VERIFICATION_EXPIRED_STALE',
+            'VERIFICATION_SESSION_EXPIRED',
+            'VERIFICATION_SESSION_NOT_FOUND',
+          }.contains(error.code);
+          _blocked =
+              _needsVerification ||
+              error.code == 'INSUFFICIENT_BALANCE' ||
+              error.code == 'WALLET_INACTIVE' ||
+              error.statusCode == 403;
+          _uncertain =
+              const {
+                'NETWORK',
+                'TIMEOUT',
+                'INVALID_RESPONSE',
+              }.contains(error.code) ||
+              error.statusCode >= 500;
+          _error = _uncertain
+              ? 'La confirmation du serveur n’est pas disponible. Vérifiez votre opération avant de lancer un nouveau paiement.'
+              : error.message;
         });
       }
     } finally {
@@ -104,45 +148,79 @@ class _PaymentScreenState extends State<PaymentScreen> {
           style: TextStyle(color: BeaColors.muted, height: 1.4),
         ),
         const SizedBox(height: 20),
-        Container(
-          height: 136,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF0A5596), BeaColors.navy, BeaColors.deepNavy],
-            ),
-          ),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.qr_code_2, color: Color(0xFF73D9F0), size: 54),
-              SizedBox(width: 15),
-              Flexible(
-                child: Text(
-                  'Paiement marchand\navec autorisation sécurisée',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
+        AnimatedBuilder(
+          animation: Listenable.merge([_amount, _recipient]),
+          builder: (context, _) {
+            final amount = _amount.text.trim().replaceAll('.', ',');
+            final recipient = _recipient.text.trim();
+            return Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xff0a5596), BeaColors.deepNavy],
                 ),
               ),
-            ],
-          ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Montant du paiement',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${amount.isEmpty ? '—' : amount} DZD',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Divider(color: Colors.white24, height: 1),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.storefront_outlined,
+                        color: Color(0xffaee8f6),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          recipient.isEmpty
+                              ? 'Référence marchand à renseigner'
+                              : recipient,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
         ),
         const SizedBox(height: 20),
-        const _PaymentInfo(
-          text:
-              'Saisissez la référence du marchand et le montant du paiement de démonstration.',
-        ),
-        const SizedBox(height: 18),
         Form(
           key: _formKey,
           child: Column(
             children: [
               TextFormField(
+                readOnly: _loading || _finished,
                 controller: _amount,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
@@ -168,6 +246,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                readOnly: _loading || _finished,
                 controller: _recipient,
                 maxLength: 128,
                 textCapitalization: TextCapitalization.characters,
@@ -181,6 +260,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
               const SizedBox(height: 12),
               TextFormField(
+                readOnly: _loading || _finished,
                 controller: _session,
                 maxLength: 64,
                 decoration: const InputDecoration(
@@ -193,7 +273,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                onPressed: _loading ? null : _authorize,
+                onPressed: _loading || _finished ? null : _authorize,
                 icon: _loading
                     ? const SizedBox.square(
                         dimension: 18,
@@ -206,6 +286,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 label: Text(
                   _loading
                       ? 'Autorisation en cours…'
+                      : _finished
+                      ? 'Demande envoyée'
                       : 'Demander l’autorisation',
                 ),
               ),
@@ -214,26 +296,59 @@ class _PaymentScreenState extends State<PaymentScreen> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 15),
-          _PaymentOutcome(
-            title: _blocked ? 'Paiement bloqué' : 'Autorisation indisponible',
-            message: _error!,
-            icon: Icons.block_outlined,
-            color: BeaColors.alert,
+          Reveal(
+            child: Semantics(
+              liveRegion: true,
+              child: _PaymentOutcome(
+                title: _uncertain
+                    ? 'Confirmation en attente'
+                    : _blocked
+                    ? 'Paiement bloqué'
+                    : 'Autorisation indisponible',
+                message: _error!,
+                icon: _uncertain ? Icons.schedule : Icons.block_outlined,
+                color: _uncertain ? BeaColors.navy : BeaColors.alert,
+              ),
+            ),
           ),
+          if (_needsVerification && widget.onVerify != null)
+            TextButton(
+              onPressed: widget.onVerify,
+              child: const Text('Ouvrir mon dossier d’identité'),
+            ),
         ],
         if (_result != null) ...[
           const SizedBox(height: 15),
-          _PaymentOutcome(
-            title: authorized ? 'Paiement autorisé' : 'Paiement bloqué',
-            message:
-                _result?['reason']?.toString() ?? 'Réponse reçue du backend.',
-            icon: authorized
-                ? Icons.check_circle_outline
-                : Icons.block_outlined,
-            color: authorized ? BeaColors.ok : BeaColors.alert,
-            paymentId: _result?['payment_id']?.toString(),
+          Reveal(
+            child: Semantics(
+              liveRegion: true,
+              child: _PaymentOutcome(
+                title: authorized ? 'Paiement autorisé' : 'Paiement bloqué',
+                message:
+                    '${_result?['amount']} ${_result?['currency']} · ${_result?['recipient_reference']}',
+                icon: authorized
+                    ? Icons.check_circle_outline
+                    : Icons.block_outlined,
+                color: authorized ? BeaColors.ok : BeaColors.alert,
+                approved: authorized,
+                paymentId: _result?['payment_id']?.toString(),
+              ),
+            ),
           ),
         ],
+        if (_finished)
+          TextButton(
+            onPressed: () => setState(() {
+              _result = null;
+              _error = null;
+              _uncertain = false;
+              _needsVerification = false;
+              _amount.clear();
+              _recipient.clear();
+              _session.text = widget.verificationSessionId ?? '';
+            }),
+            child: const Text('Nouveau paiement'),
+          ),
         const SizedBox(height: 12),
         const Text(
           'Le backend reste l’unique autorité pour l’authentification biométrique et l’autorisation. Aucun champ d’approbation n’est envoyé depuis l’application.',
@@ -254,38 +369,6 @@ class _PaymentBrand extends StatelessWidget {
   );
 }
 
-class _PaymentInfo extends StatelessWidget {
-  const _PaymentInfo({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: BeaColors.mist,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.info_outline, color: BeaColors.sea, size: 20),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              color: BeaColors.navy,
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class _PaymentOutcome extends StatelessWidget {
   const _PaymentOutcome({
     required this.title,
@@ -293,6 +376,7 @@ class _PaymentOutcome extends StatelessWidget {
     required this.icon,
     required this.color,
     this.paymentId,
+    this.approved = false,
   });
 
   final String title;
@@ -300,6 +384,7 @@ class _PaymentOutcome extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String? paymentId;
+  final bool approved;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -311,7 +396,13 @@ class _PaymentOutcome extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: color),
+        if (approved)
+          ApprovalSeal(size: 28, color: color)
+        else
+          IconArrival(
+            key: ValueKey(icon),
+            child: Icon(icon, color: color),
+          ),
         const SizedBox(width: 11),
         Expanded(
           child: Column(

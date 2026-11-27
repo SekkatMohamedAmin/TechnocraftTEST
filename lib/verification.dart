@@ -47,16 +47,21 @@ class DocumentCapture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final back = captures > 0 && !passport;
+    final complete = captures >= (passport ? 1 : 2);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         heading(
-          'Scannez le ${back ? "verso" : "recto"} de votre pièce',
+          complete
+              ? 'Document capturé'
+              : passport
+              ? 'Photographiez votre passeport'
+              : 'Scannez le ${back ? "verso" : "recto"} de votre pièce',
           size: 22,
         ),
         const SizedBox(height: 8),
         caption(
-          'Placez le document dans le cadre. La capture est analysée automatiquement.',
+          'Photographiez le document entier, puis vérifiez sa lisibilité.',
         ),
         const SizedBox(height: 16),
         Container(
@@ -251,7 +256,7 @@ class DocumentCapture extends StatelessWidget {
                             children: [
                               Text(label),
                               Text(
-                                captures > idx ? 'Validé' : 'En attente',
+                                captures > idx ? 'Capturé' : 'En attente',
                                 style: const TextStyle(
                                   color: muted,
                                   fontSize: 11,
@@ -291,226 +296,76 @@ class DocumentCapture extends StatelessWidget {
   }
 }
 
-class BiometricVerification extends StatefulWidget {
+class BiometricVerification extends StatelessWidget {
   const BiometricVerification({super.key});
   @override
-  State<BiometricVerification> createState() => _BiometricVerificationState();
-}
-
-class _BiometricVerificationState extends State<BiometricVerification> {
-  int phase = 0;
-  late Timer timer;
-  Timer? finish;
-  String? failure;
-  static const titles = [
-    'Préparation de la caméra',
-    'Placez votre visage dans le cadre',
-    'Gardez la tête droite',
-    'Analyse sécurisée en cours…',
-    'Merci, c’est bien vous',
-  ];
-  static const details = [
-    'Connexion chiffrée à la caméra frontale',
-    'Détection du visage',
-    'Contrôle de présence',
-    'Comparaison biométrique…',
-    'Identité confirmée',
-  ];
-  @override
-  void initState() {
-    super.initState();
-    start();
-  }
-
-  void start() {
-    timer = Timer.periodic(const Duration(milliseconds: 1400), (t) {
-      if (phase == 0 && _DemoCases.enabled(context, DemoCase.camera)) {
-        t.cancel();
-        setState(() => failure = 'Accès à la caméra refusé');
-        return;
-      }
-      if (phase == 3 && _DemoCases.enabled(context, DemoCase.biometric)) {
-        t.cancel();
-        setState(() => failure = 'Votre identité n’a pas pu être vérifiée');
-        return;
-      }
-      setState(() => phase++);
-      if (phase == 4) {
-        t.cancel();
-        finish = Timer(const Duration(milliseconds: 1200), () {
-          if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const AccountReady()),
-            );
-          }
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    timer.cancel();
-    finish?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff0b2340),
+    backgroundColor: paper,
     appBar: AppBar(
       centerTitle: true,
-      backgroundColor: navy,
-      foregroundColor: Colors.white,
       title: const Text(
         'Vérification biométrique',
-        style: TextStyle(fontSize: 16, color: Colors.white),
+        style: TextStyle(fontSize: 16, color: ink),
       ),
-      actions: [
-        IconButton(
-          tooltip: 'Aide',
-          onPressed: () => info(
-            context,
-            'Vérification biométrique',
-            'Le parcours utilise un portrait de démonstration.',
-          ),
-          icon: const Icon(Icons.help_outline),
-        ),
-      ],
     ),
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [navy, Color(0xff0b2340)],
-        ),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
-          child: Column(
-            children: [
-              const LinearProgressIndicator(
-                value: .75,
-                color: teal,
-                backgroundColor: Colors.white24,
-              ),
-              const SizedBox(height: 22),
-              Text(
-                failure ?? titles[phase],
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const LinearProgressIndicator(value: 1, color: teal),
+          const SizedBox(height: 22),
+          eyebrow('ÉTAPE 4 SUR 4'),
+          const SizedBox(height: 10),
+          heading('Prenez un selfie'),
+          const SizedBox(height: 8),
+          caption('Placez votre visage au centre et regardez la caméra avant.'),
+          const SizedBox(height: 24),
+          Container(
+            height: 235,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: navy,
+              borderRadius: BorderRadius.circular(26),
+            ),
+            child: IconArrival(
+              child: CustomPaint(
+                foregroundPainter: const ScanFrame(teal, arm: 25),
+                child: Padding(
+                  padding: const EdgeInsets.all(26),
+                  child: assetIcon('portrait', size: 88, color: Colors.white),
                 ),
               ),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 315,
-                      maxHeight: 370,
-                    ),
-                    child: AspectRatio(
-                      aspectRatio: .85,
-                      child: CustomPaint(
-                        foregroundPainter: const ScanFrame(
-                          Colors.white,
-                          arm: 48,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(15),
-                          child: ClipOval(
-                            child: phase == 0
-                                ? const ColoredBox(
-                                    color: Color(0xff0b2340),
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                        color: teal,
-                                      ),
-                                    ),
-                                  )
-                                : Image.asset(
-                                    'assets/face.jpg',
-                                    fit: BoxFit.cover,
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: .08),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      details[phase],
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        for (final (i, label) in const [
-                          (0, 'Détection'),
-                          (1, 'Qualité'),
-                          (2, 'Vérification'),
-                          (3, 'Résultat'),
-                        ])
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Icon(
-                                  i < phase
-                                      ? Icons.check_circle
-                                      : Icons.radio_button_unchecked,
-                                  color: i < phase ? teal : Colors.white38,
-                                  size: 23,
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  label,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (failure != null) ...[
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () {
-                    setState(() {
-                      failure = null;
-                      phase = 0;
-                    });
-                    start();
-                  },
-                  child: const Text('Réessayer'),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 18),
+          caption(
+            'Démonstration sur cet appareil. La vérification d’identité par le service bancaire nécessite le parcours connecté.',
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            icon: assetIcon('camera', color: Colors.white),
+            label: const Text('Ouvrir la caméra avant'),
+            onPressed: () async {
+              final accepted = await open<bool>(
+                context,
+                const _PhotoCapture(title: 'Selfie', selfie: true),
+              );
+              if (!context.mounted || accepted != true) return;
+              if (_DemoCases.enabled(context, DemoCase.biometric)) {
+                await info(
+                  context,
+                  'Vérification de démonstration refusée',
+                  'Réessayez le parcours.',
+                );
+                return;
+              }
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const AccountReady()),
+              );
+            },
+          ),
+        ],
       ),
     ),
   );
@@ -606,7 +461,7 @@ class AccountReady extends StatelessWidget {
                   Center(child: heading('Votre compte est prêt', size: 28)),
                   const SizedBox(height: 12),
                   const Text(
-                    'Bienvenue chez BEA, Ahmed. Votre identité a été vérifiée et votre compte courant est ouvert.',
+                    'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: muted, fontSize: 14, height: 1.625),
                   ),

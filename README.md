@@ -63,7 +63,9 @@ Select an available device, or run `flutter run -d chrome` for web.
 - Select **Commencer** to explore onboarding. The simulated verification code is **123456**. Use fictitious details in the form.
 - The dashboard includes accounts, card controls, searchable transaction history, a profile, and simulated QR payments and transfers.
 
-The offline preview uses local sample data. SMS, document capture, biometrics, QR scanning and banking operations are simulated there.
+The offline preview uses local sample data. Document and selfie buttons open the device camera. You can review a photo, retake it or cancel. Captures are local and do not verify identity. The QR payment screen reads the rear camera or a selected QR image on Android/iOS. The supported demo merchant payload is `BEA-DEMO:EL-AMIR:2500`. You can also tap **Essayer le QR de démo**. Entering the scanner does not create a payment.
+
+Interface icons are from [Flaticon Uicons, Regular Rounded](https://www.flaticon.com/uicons). Credits appear in the demo profile and the license is bundled with the assets.
 
 ### Checks
 ```sh

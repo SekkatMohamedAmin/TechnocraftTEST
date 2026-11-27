@@ -11,6 +11,7 @@ import '../features/kyc/kyc_screen.dart';
 import '../features/payments/payment_screen.dart';
 import '../features/wallet/wallet_screen.dart';
 import 'theme.dart';
+import 'motion.dart';
 
 class ConnectedBank extends StatefulWidget {
   const ConnectedBank({super.key});
@@ -27,6 +28,7 @@ class _ConnectedBankState extends State<ConnectedBank> {
   bool _showLogin = false;
   bool _startKyc = false;
   int _tabIndex = 0;
+  int _walletRevision = 0;
   String? _verificationSessionId;
   String? _kycState;
   int _authGeneration = 0;
@@ -136,6 +138,8 @@ class _ConnectedBankState extends State<ConnectedBank> {
               api: _api,
               userId: _userId!,
               selectedIndex: _tabIndex,
+              walletRevision: _walletRevision,
+              onPaymentAuthorized: () => setState(() => _walletRevision++),
               onSelectTab: (index) => setState(() => _tabIndex = index),
               onLogout: () => _logout(),
               kycState: _kycState,
@@ -152,6 +156,8 @@ class _BankingShell extends StatelessWidget {
     required this.api,
     required this.userId,
     required this.selectedIndex,
+    required this.walletRevision,
+    required this.onPaymentAuthorized,
     required this.onSelectTab,
     required this.onLogout,
     required this.verificationSessionId,
@@ -162,6 +168,8 @@ class _BankingShell extends StatelessWidget {
   final ApiClient api;
   final String userId;
   final int selectedIndex;
+  final int walletRevision;
+  final VoidCallback onPaymentAuthorized;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onLogout;
   final String? verificationSessionId;
@@ -174,6 +182,7 @@ class _BankingShell extends StatelessWidget {
       WalletScreen(
         key: const ValueKey('wallet'),
         userId: userId,
+        revision: walletRevision,
         kycState: kycState,
         api: api,
         onPayments: () => onSelectTab(2),
@@ -187,6 +196,8 @@ class _BankingShell extends StatelessWidget {
       ),
       PaymentScreen(
         key: const ValueKey('payments'),
+        onAuthorized: onPaymentAuthorized,
+        onVerify: () => onSelectTab(1),
         api: api,
         verificationSessionId: verificationSessionId,
       ),
@@ -196,7 +207,10 @@ class _BankingShell extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(index: selectedIndex, children: pages),
+        child: Reveal(
+          change: selectedIndex,
+          child: IndexedStack(index: selectedIndex, children: pages),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,

@@ -8,6 +8,10 @@ const transactions = [
     'Aujourd’hui',
     '5 000,00',
     Icons.north_east,
+    type: 'Virement émis',
+    party: 'Amine Bouzid',
+    novemberDay: 27,
+    reference: 'VIR-2511-7730-0412',
   ),
   Operation(
     'Salaire',
@@ -16,6 +20,10 @@ const transactions = [
     'Aujourd’hui',
     '75 000,00',
     Icons.south_west,
+    type: 'Virement reçu',
+    party: 'Sonatrach SPA',
+    novemberDay: 27,
+    reference: 'SAL-2511-0094-1188',
     incoming: true,
   ),
   Operation(
@@ -25,6 +33,10 @@ const transactions = [
     'Hier',
     '2 200,00',
     Icons.shopping_cart_outlined,
+    type: 'Paiement marchand',
+    party: 'Café Le Milk Bar',
+    novemberDay: 26,
+    reference: 'QRP-2511-3301-5520',
   ),
   Operation(
     'Sonelgaz',
@@ -33,6 +45,10 @@ const transactions = [
     'Hier',
     '4 380,00',
     Icons.bolt_outlined,
+    type: 'Paiement de facture',
+    party: 'Sonelgaz Distribution',
+    novemberDay: 26,
+    reference: 'FAC-2511-6621-0071',
   ),
   Operation(
     'Retrait DAB',
@@ -41,6 +57,10 @@ const transactions = [
     '24 novembre',
     '20 000,00',
     Icons.payments_outlined,
+    type: 'Retrait d’espèces',
+    party: 'DAB BEA 0418',
+    novemberDay: 24,
+    reference: 'DAB-2511-0418-7712',
   ),
   Operation(
     'Virement de Yasmine K.',
@@ -49,6 +69,10 @@ const transactions = [
     '24 novembre',
     '12 500,00',
     Icons.south_west,
+    type: 'Virement reçu',
+    party: 'Yasmine Kaci',
+    novemberDay: 24,
+    reference: 'VIR-2511-5106-2209',
     incoming: true,
   ),
   Operation(
@@ -58,6 +82,10 @@ const transactions = [
     '22 novembre',
     '1 000,00',
     Icons.phone_android,
+    type: 'Paiement de facture',
+    party: 'Djezzy',
+    novemberDay: 22,
+    reference: 'REC-2511-9930-1044',
   ),
 ];
 
@@ -69,12 +97,68 @@ class Operation {
     this.day,
     this.amount,
     this.icon, {
+    required this.type,
+    required this.party,
+    required this.novemberDay,
+    required this.reference,
+    this.memo = '',
     this.incoming = false,
   });
   final String name, detail, time, day, amount;
+  final String type, party, reference, memo;
+  final int novemberDay;
   final IconData icon;
   final bool incoming;
   String get total => '${incoming ? '+' : '−'} $amount DZD';
+}
+
+// The prototype uses a fixed November statement and local session data.
+class _DemoWallet extends ChangeNotifier {
+  final recipients = [
+    ('AB', 'Amine Bouzid', '5678', true),
+    ('FB', 'Maman', '4321', true),
+    ('YK', 'Yasmine K.', '2814', false),
+  ];
+  int spent = 0;
+  int get available => 1248750 - spent;
+  final operations = [...transactions];
+
+  Operation? debit({
+    required int amount,
+    required String recipient,
+    required bool merchant,
+    required String memo,
+  }) {
+    if (amount <= 0 || amount > available) return null;
+    final now = DateTime.now();
+    final serial = (operations.length - transactions.length + 1)
+        .toString()
+        .padLeft(4, '0');
+    final item = Operation(
+      merchant ? recipient : 'Transfert à $recipient',
+      merchant ? 'Paiement QR' : 'Virement émis',
+      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+      'Aujourd’hui',
+      '${formatWholeAmount(amount.toString())},00',
+      merchant ? Icons.shopping_cart_outlined : Icons.north_east,
+      type: merchant ? 'Paiement marchand' : 'Virement émis',
+      party: recipient,
+      novemberDay: 27,
+      memo: memo,
+      reference: '${merchant ? 'QRP' : 'VIR'}-2511-2700-$serial',
+    );
+    spent += amount;
+    operations.insert(0, item);
+    notifyListeners();
+    return item;
+  }
+}
+
+class _DemoWalletScope extends InheritedNotifier<_DemoWallet> {
+  const _DemoWalletScope({required _DemoWallet wallet, required super.child})
+    : super(notifier: wallet);
+  static _DemoWallet of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DemoWalletScope>()!.notifier!;
 }
 
 class Banking extends StatefulWidget {
@@ -90,22 +174,52 @@ class _BankingState extends State<Banking> {
     'Compte Épargne',
     'Compte Devises',
   ];
-  static const amounts = ['1 248 750,00', '3 520 000,00', '2 450,00'];
+  _DemoWallet get wallet => _DemoWalletScope.of(context);
+  List<String> get amounts => [
+    '${formatWholeAmount(wallet.available.toString())},00',
+    '3 520 000,00',
+    '2 450,00',
+  ];
   static const endings = ['67 89', '04 12', '15 47'];
   late int tab = widget.initialTab;
   int account = 0, filter = 0;
   bool showBalance = true, online = true, contactless = true, locked = false;
   bool biometric = true, alerts = true;
   final unread = {0, 1};
-  String search = '';
+  final search = TextEditingController();
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
   DateTimeRange? period;
+  int? lastSpent;
+  double tabDirection = 1;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final spent = wallet.spent;
+    if (lastSpent != null && spent != lastSpent) {
+      tabDirection = -1;
+      tab = 0;
+    }
+    lastSpent = spent;
+  }
+
+  int get currentShare =>
+      (100 * wallet.available / (wallet.available + 3520000)).round();
 
   void select(int value) {
     if (value == 2) {
       open(context, const QrPayment());
       return;
     }
-    setState(() => tab = value);
+    if (value == tab) return;
+    setState(() {
+      tabDirection = value > tab ? 1 : -1;
+      tab = value;
+    });
   }
 
   @override
@@ -158,98 +272,142 @@ class _BankingState extends State<Banking> {
           ),
       ],
     ),
-    body: ListView(
-      key: PageStorageKey(tab),
-      padding: const EdgeInsets.fromLTRB(24, 14, 24, 32),
-      children: switch (tab) {
-        0 => dashboard(),
-        1 => accountPage(),
-        3 => history(),
-        _ => profile(),
-      },
+    body: Reveal(
+      change: tab,
+      from: Offset(18 * tabDirection, 0),
+      child: ListView(
+        key: PageStorageKey(tab),
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 32),
+        children: switch (tab) {
+          0 => dashboard(),
+          1 => accountPage(),
+          3 => history(),
+          _ => profile(),
+        },
+      ),
     ),
     bottomNavigationBar: Material(
       color: Colors.white,
       elevation: 12,
       child: SafeArea(
         top: false,
-        child: Row(
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            for (final (i, label, icon) in const [
-              (0, 'Accueil', Icons.home_outlined),
-              (1, 'Comptes', Icons.account_balance_wallet_outlined),
-              (2, 'Payer par QR', Icons.qr_code_scanner),
-              (3, 'Transactions', Icons.receipt_long_outlined),
-              (4, 'Profil', Icons.person_outline),
-            ])
-              Expanded(
-                child: i == 2
-                    ? Transform.translate(
-                        offset: const Offset(0, -16),
-                        child: Center(
-                          heightFactor: 1,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 5),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x45063b70),
-                                  blurRadius: 15,
-                                  offset: Offset(0, 6),
+            Row(
+              children: [
+                for (final (i, label, icon) in const [
+                  (0, 'Accueil', Icons.home_outlined),
+                  (1, 'Comptes', Icons.account_balance_wallet_outlined),
+                  (2, 'Payer par QR', Icons.qr_code_scanner),
+                  (3, 'Transactions', Icons.receipt_long_outlined),
+                  (4, 'Profil', Icons.person_outline),
+                ])
+                  Expanded(
+                    child: i == 2
+                        ? Transform.translate(
+                            offset: const Offset(0, -16),
+                            child: Center(
+                              heightFactor: 1,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 5,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x45063b70),
+                                      blurRadius: 15,
+                                      offset: Offset(0, 6),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                            child: IconButton.filled(
-                              onPressed: () => select(i),
-                              tooltip: label,
-                              style: IconButton.styleFrom(
-                                backgroundColor: navy,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size.square(56),
+                                child: IconButton.filled(
+                                  onPressed: () => select(i),
+                                  tooltip: label,
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: navy,
+                                    foregroundColor: Colors.white,
+                                    minimumSize: const Size.square(56),
+                                  ),
+                                  icon: assetIcon(
+                                    'scan',
+                                    size: 26,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
-                              icon: assetIcon(
-                                'scan',
-                                size: 26,
-                                color: Colors.white,
-                              ),
                             ),
-                          ),
-                        ),
-                      )
-                    : InkWell(
-                        onTap: () => select(i),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              i == 1
-                                  ? assetIcon(
-                                      'accounts',
-                                      size: 22,
-                                      color: tab == i ? navy : muted,
-                                    )
-                                  : bankingIcon(
-                                      icon,
-                                      size: 22,
+                          )
+                        : InkWell(
+                            onTap: () => select(i),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedSlide(
+                                    duration: motionDuration(context),
+                                    curve: Curves.easeOutCubic,
+                                    offset: tab == i
+                                        ? const Offset(0, -.10)
+                                        : Offset.zero,
+                                    child: i == 1
+                                        ? assetIcon(
+                                            'accounts',
+                                            size: 22,
+                                            color: tab == i ? navy : muted,
+                                          )
+                                        : bankingIcon(
+                                            icon,
+                                            size: 22,
+                                            color: tab == i ? navy : muted,
+                                          ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
                                       color: tab == i ? navy : muted,
                                     ),
-                              const SizedBox(height: 4),
-                              Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: tab == i ? navy : muted,
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
+                  ),
+              ],
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 1,
+              child: IgnorePointer(
+                child: AnimatedAlign(
+                  duration: motionDuration(context),
+                  curve: Curves.easeOutCubic,
+                  alignment: AlignmentDirectional(-1 + tab * .5, 0),
+                  child: FractionallySizedBox(
+                    widthFactor: .2,
+                    child: Center(
+                      child: Container(
+                        width: 20,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: navy,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
+                    ),
+                  ),
+                ),
               ),
+            ),
           ],
         ),
       ),
@@ -325,31 +483,37 @@ class _BankingState extends State<Banking> {
                 ],
               ),
               if (showBalance)
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text.rich(
-                    TextSpan(
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -1.2,
-                      ),
-                      children: [
-                        TextSpan(text: amounts[account].split(',').first),
-                        const TextSpan(
-                          text: ',00',
-                          style: TextStyle(fontSize: 22, color: Colors.white70),
+                BalanceReveal(
+                  value: (account, amounts[account]),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.2,
                         ),
-                        TextSpan(
-                          text: account == 2 ? '  EUR' : '  DZD',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            color: Colors.white70,
+                        children: [
+                          TextSpan(text: amounts[account].split(',').first),
+                          const TextSpan(
+                            text: ',00',
+                            style: TextStyle(
+                              fontSize: 22,
+                              color: Colors.white70,
+                            ),
                           ),
-                        ),
-                      ],
+                          TextSpan(
+                            text: account == 2 ? '  EUR' : '  DZD',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -417,7 +581,7 @@ class _BankingState extends State<Banking> {
         ),
       ],
     ),
-    operationList(transactions.take(4)),
+    operationList(wallet.operations.take(4)),
     const SizedBox(height: 16),
     panel(
       ListTile(
@@ -518,33 +682,35 @@ class _BankingState extends State<Banking> {
   Widget action(String label, IconData icon, VoidCallback onTap) => Expanded(
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        child: InkWell(
-          onTap: onTap,
+      child: PressFeedback(
+        child: Material(
+          color: Colors.white,
           borderRadius: BorderRadius.circular(15),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 94),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                roundIcon(icon),
-                const SizedBox(height: 5),
-                Text(
-                  label == 'Payer par QR'
-                      ? 'Payer par\nQR'
-                      : label == 'Mes comptes'
-                      ? 'Mes\ncomptes'
-                      : label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(15),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 94),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  roundIcon(icon),
+                  const SizedBox(height: 5),
+                  Text(
+                    label == 'Payer par QR'
+                        ? 'Payer par\nQR'
+                        : label == 'Mes comptes'
+                        ? 'Mes\ncomptes'
+                        : label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -558,7 +724,14 @@ class _BankingState extends State<Banking> {
   }) => panel(
     Column(
       children: [
-        for (final item in operations)
+        for (final (index, item) in operations.indexed) ...[
+          if (index > 0)
+            const Divider(
+              indent: 16,
+              endIndent: 16,
+              height: 1,
+              color: Color(0xffedf1f5),
+            ),
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 12),
             minLeadingWidth: 30,
@@ -568,7 +741,7 @@ class _BankingState extends State<Banking> {
               item.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               '${details ? item.detail : item.day} · ${item.time}',
@@ -587,6 +760,7 @@ class _BankingState extends State<Banking> {
             ),
             onTap: () => showReceipt(context, item),
           ),
+        ],
       ],
     ),
     padding: const EdgeInsets.symmetric(vertical: 5),
@@ -599,16 +773,20 @@ class _BankingState extends State<Banking> {
         children: [
           eyebrow('AVOIRS TOTAUX'),
           const SizedBox(height: 10),
-          heading('4 768 750,00 DZD'),
+          heading(
+            '${formatWholeAmount((wallet.available + 3520000).toString())},00 DZD',
+          ),
           const SizedBox(height: 17),
-          const LinearProgressIndicator(
-            value: .26,
+          LinearProgressIndicator(
+            value: currentShare / 100,
             color: navy,
             backgroundColor: teal,
             borderRadius: BorderRadius.all(Radius.circular(10)),
           ),
           const SizedBox(height: 9),
-          caption('● Courant · 26 %     ● Épargne · 74 %'),
+          caption(
+            '● Courant · $currentShare %     ● Épargne · ${100 - currentShare} %',
+          ),
         ],
       ),
     ),
@@ -659,18 +837,60 @@ class _BankingState extends State<Banking> {
     const SizedBox(height: 23),
     Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [heading('Ma carte', size: 20), caption('CIB Platinum')],
+      children: [heading('Ma carte', size: 17), caption('CIB Platinum')],
     ),
     const SizedBox(height: 13),
-    const PlatinumCard(),
+    Stack(
+      alignment: Alignment.center,
+      children: [
+        const PlatinumCard(),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              duration: motionDuration(context),
+              opacity: locked ? 1 : 0,
+              child: ExcludeSemantics(
+                excluding: !locked,
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xe41f3950),
+                    borderRadius: BorderRadius.circular(23),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.lock_outline, color: Colors.white),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Carte bloquée',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
     const SizedBox(height: 22),
     panel(
       Column(
         children: [
-          const ListTile(
-            title: Text('Plafond mensuel'),
-            subtitle: Text('86 400,00 / 300 000,00 DZD'),
+          detailRow('Plafond mensuel', '86 400,00 / 300 000,00 DZD'),
+          const LinearProgressIndicator(
+            value: .288,
+            color: teal,
+            backgroundColor: paper,
+            minHeight: 6,
+            borderRadius: BorderRadius.all(Radius.circular(8)),
           ),
+          const SizedBox(height: 12),
           setting(
             'Paiements en ligne',
             'E-paiement CIB',
@@ -705,27 +925,33 @@ class _BankingState extends State<Banking> {
   }
 
   List<Widget> history() {
-    final visible = transactions.where((t) {
-      final day = {
-        'Aujourd’hui': 27,
-        'Hier': 26,
-        '24 novembre': 24,
-        '22 novembre': 22,
-      }[t.day]!;
-      final date = DateTime(2025, 11, day);
+    // Ignore grouping spaces so a pasted amount matches its displayed value.
+    String searchable(String value) =>
+        value.toLowerCase().replaceAll(RegExp(r'[\s\u202f\u00a0]+'), '');
+    final query = searchable(search.text);
+    final visible = wallet.operations.where((t) {
+      final date = DateTime(2025, 11, t.novemberDay);
       return (period == null ||
               (!date.isBefore(period!.start) && !date.isAfter(period!.end))) &&
           (filter == 0 || t.incoming == (filter == 1)) &&
-          '${t.name} ${t.detail}'.toLowerCase().contains(
-            search.trim().toLowerCase(),
-          );
+          searchable(
+            '${t.name} ${t.detail} ${t.party} ${t.amount} ${t.reference} ${t.memo}',
+          ).contains(query);
     }).toList();
     return [
       TextFormField(
-        initialValue: search,
-        onChanged: (value) => setState(() => search = value),
-        decoration: const InputDecoration(
-          prefixIcon: Icon(Icons.search),
+        controller: search,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: search.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Effacer la recherche',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(search.clear),
+                ),
           hintText: 'Rechercher une opération…',
           fillColor: Colors.white,
         ),
@@ -757,7 +983,7 @@ class _BankingState extends State<Banking> {
             ),
           if (period != null)
             InputChip(
-              label: const Text('Période'),
+              label: Text('${period!.start.day}–${period!.end.day} nov.'),
               onDeleted: () => setState(() => period = null),
             ),
         ],
@@ -774,13 +1000,41 @@ class _BankingState extends State<Banking> {
             ),
           ),
           const SizedBox(width: 10),
-          Expanded(child: panel(const Text('Sorties · nov.\n− 32 580,00'))),
+          Expanded(
+            child: panel(
+              Text(
+                'Sorties · nov.\n− ${formatWholeAmount((32580 + wallet.spent).toString())},00',
+              ),
+            ),
+          ),
         ],
       ),
       if (visible.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(22),
-          child: Center(child: Text('Aucune opération')),
+        Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: panel(
+            Column(
+              children: [
+                roundIcon(Icons.search_off_rounded),
+                const SizedBox(height: 12),
+                heading('Aucune opération trouvée', size: 17),
+                const SizedBox(height: 6),
+                const Text(
+                  'Essayez un nom, un montant ou une référence.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: muted, fontSize: 13),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    search.clear();
+                    filter = 0;
+                    period = null;
+                  }),
+                  child: const Text('Réinitialiser les filtres'),
+                ),
+              ],
+            ),
+          ),
         ),
       for (final day in visible.map((item) => item.day).toSet()) ...[
         const SizedBox(height: 17),
@@ -879,6 +1133,11 @@ class _BankingState extends State<Banking> {
             (Icons.smartphone, 'Appareils de confiance', '1 appareil'),
             (Icons.language, 'Langue', 'Français'),
             (
+              Icons.palette_outlined,
+              'Crédits des icônes',
+              'Uicons by Flaticon · https://www.flaticon.com/uicons',
+            ),
+            (
               Icons.help_outline,
               'Aide et support',
               'Banque Extérieure d’Algérie',
@@ -918,95 +1177,182 @@ class Transfers extends StatefulWidget {
 }
 
 class _TransfersState extends State<Transfers> {
-  final recipients = [
-    ('AB', 'Amine Bouzid', '5678', true),
-    ('FB', 'Maman', '4321', true),
-    ('YK', 'Yasmine K.', '2814', false),
-  ];
   bool favorites = true;
-  String search = '';
+  final search = TextEditingController();
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      centerTitle: true,
-      title: const Text(
-        'Virements',
-        style: TextStyle(color: ink, fontSize: 16),
-      ),
-    ),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          children: [
-            TextField(
-              onChanged: (value) => setState(() => search = value),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Rechercher un bénéficiaire…',
+  Widget build(BuildContext context) {
+    final recipients = _DemoWalletScope.of(context).recipients;
+    final visible = recipients
+        .where(
+          (r) =>
+              (!favorites || r.$4) &&
+              ('${r.$2} ${r.$3}').toLowerCase().contains(
+                search.text.trim().toLowerCase(),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                for (final (label, value) in const [
-                  ('Favoris', true),
-                  ('Tous', false),
-                ])
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => setState(() => favorites = value),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontWeight: favorites == value
-                              ? FontWeight.w800
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const Divider(),
-            Expanded(
-              child: ListView(
-                children: [
-                  for (final (initials, name, last, favorite) in recipients)
-                    if ((!favorites || favorite) &&
-                        name.toLowerCase().contains(
-                          search.trim().toLowerCase(),
-                        ))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(child: Text(initials)),
-                        title: Text(name),
-                        subtitle: Text('Compte •••• $last'),
-                        trailing: favorite
-                            ? const Icon(Icons.star, color: Color(0xffd9aa4e))
-                            : null,
-                        onTap: () => open(
-                          context,
-                          TransferAmount(name: name, last: last),
-                        ),
-                      ),
-                ],
-              ),
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: addRecipient,
-                icon: const Icon(Icons.add),
-                label: const Text('Nouveau bénéficiaire'),
-              ),
-            ),
-          ],
+        )
+        .toList();
+    return Scaffold(
+      backgroundColor: paper,
+      appBar: AppBar(
+        centerTitle: true,
+        title: const Text(
+          'Virements',
+          style: TextStyle(color: ink, fontSize: 16),
         ),
       ),
-    ),
-  );
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            children: [
+              TextField(
+                controller: search,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  filled: true,
+                  fillColor: Colors.white,
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Rechercher un bénéficiaire…',
+                ),
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('Favoris')),
+                  ButtonSegment(value: false, label: Text('Tous')),
+                ],
+                selected: {favorites},
+                onSelectionChanged: (v) => setState(() => favorites = v.single),
+                showSelectedIcon: false,
+                expandedInsets: EdgeInsets.zero,
+                style: SegmentedButton.styleFrom(
+                  selectedBackgroundColor: navy,
+                  selectedForegroundColor: Colors.white,
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xffdbe4ed)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: ListView(
+                  children: [
+                    if (visible.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          children: [
+                            roundIcon(
+                              search.text.isEmpty
+                                  ? Icons.star_outline
+                                  : Icons.search_off,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              search.text.isEmpty
+                                  ? 'Aucun bénéficiaire favori'
+                                  : 'Aucun bénéficiaire trouvé',
+                            ),
+                            TextButton(
+                              onPressed: () => setState(() {
+                                search.clear();
+                                favorites = false;
+                              }),
+                              child: const Text('Voir tous les bénéficiaires'),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      panel(
+                        Column(
+                          children: [
+                            for (final (i, r) in visible.indexed) ...[
+                              if (i > 0) const Divider(height: 1),
+                              ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 3,
+                                ),
+                                leading: CircleAvatar(
+                                  backgroundColor: const Color(0xffeaf2f9),
+                                  foregroundColor: navy,
+                                  child: Text(
+                                    r.$1,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  r.$2,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  'Compte •••• ${r.$3}',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: r.$4
+                                      ? 'Retirer des favoris'
+                                      : 'Ajouter aux favoris',
+                                  icon: Icon(
+                                    r.$4
+                                        ? Icons.star_rounded
+                                        : Icons.star_outline_rounded,
+                                    color: r.$4
+                                        ? const Color(0xffb57917)
+                                        : muted,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => recipients[recipients.indexOf(r)] = (
+                                      r.$1,
+                                      r.$2,
+                                      r.$3,
+                                      !r.$4,
+                                    ),
+                                  ),
+                                ),
+                                onTap: () => open(
+                                  context,
+                                  TransferAmount(name: r.$2, last: r.$3),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: addRecipient,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nouveau bénéficiaire'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> addRecipient() async {
     final recipient = await showDialog<(String, String)>(
@@ -1016,9 +1362,14 @@ class _TransfersState extends State<Transfers> {
     if (!mounted || recipient == null) return;
     final (name, last) = recipient;
     setState(() {
-      recipients.add((name.characters.first.toUpperCase(), name, last, false));
+      _DemoWalletScope.of(context).recipients.add((
+        name.characters.first.toUpperCase(),
+        name,
+        last,
+        false,
+      ));
       favorites = false;
-      search = '';
+      search.clear();
     });
   }
 }
@@ -1099,7 +1450,7 @@ class _TransferAmountState extends State<TransferAmount> {
                       leading: CircleAvatar(
                         child: Text(
                           widget.name
-                              .split(' ')
+                              .split(RegExp(r'\s+'))
                               .map((w) => w.characters.first)
                               .take(2)
                               .join(),
@@ -1122,13 +1473,35 @@ class _TransferAmountState extends State<TransferAmount> {
                   const Spacer(),
                   const SizedBox(height: 34),
                   Center(
-                    child: heading(
-                      '${formatWholeAmount(amount)} DZD',
-                      size: 40,
+                    child: BalanceReveal(
+                      value: amount,
+                      child: heading(
+                        '${formatWholeAmount(amount)} DZD',
+                        size: 40,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Center(child: caption('Disponible · 1 248 750,00 DZD')),
+                  Center(
+                    child: caption(
+                      'Disponible : ${formatWholeAmount(_DemoWalletScope.of(context).available.toString())},00 DZD',
+                    ),
+                  ),
+                  if (int.parse(amount) >
+                      _DemoWalletScope.of(context).available)
+                    Semantics(
+                      liveRegion: true,
+                      child: const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Solde insuffisant. Diminuez le montant.',
+                          style: TextStyle(
+                            color: Color(0xffb63a3a),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -1158,7 +1531,9 @@ class _TransferAmountState extends State<TransferAmount> {
                   ),
                   FilledButton(
                     onPressed:
-                        int.parse(amount) == 0 || int.parse(amount) > 1248750
+                        int.parse(amount) == 0 ||
+                            int.parse(amount) >
+                                _DemoWalletScope.of(context).available
                         ? null
                         : () => open(
                             context,
@@ -1166,7 +1541,7 @@ class _TransferAmountState extends State<TransferAmount> {
                               title: 'Confirmation',
                               last: widget.last,
                               recipient: widget.name,
-                              amount: '${formatWholeAmount(amount)},00 DZD',
+                              amount: int.parse(amount),
                               icon: Icons.swap_horiz,
                             ),
                           ),

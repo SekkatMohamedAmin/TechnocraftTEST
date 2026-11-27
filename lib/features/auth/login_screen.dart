@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../app/motion.dart';
 import 'dev_session.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
@@ -29,6 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
 
   Future<void> _login() async {
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -160,7 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     : (value) => setState(() => _userId = value ?? 'user_a'),
               ),
               const SizedBox(height: 12),
-              if (_error != null) _ErrorBanner(message: _error!),
+              if (_error != null) Reveal(child: _ErrorBanner(message: _error!)),
               ElevatedButton(
                 onPressed: _loading ? null : _login,
                 child: _loading

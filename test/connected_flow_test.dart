@@ -151,4 +151,70 @@ void main() {
     expect(find.text('Paiement bloqué'), findsOneWidget);
     expect(find.text('Paiement autorisé'), findsNothing);
   });
+  for (final confirmed in [true, false]) {
+    testWidgets(
+      'a pending payment is sent once and finishes with confirmation=$confirmed',
+      (tester) async {
+        final pending = Completer<http.Response>();
+        var requests = 0;
+        var walletRefreshes = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PaymentScreen(
+                verificationSessionId: 'kyc_1',
+                onAuthorized: () => walletRefreshes++,
+                api: api((request) {
+                  requests++;
+                  return pending.future;
+                }),
+              ),
+            ),
+          ),
+        );
+        await tester.enterText(find.byType(TextFormField).at(0), '25');
+        await tester.enterText(find.byType(TextFormField).at(1), 'merchant-1');
+        final submit = tester
+            .widget<ElevatedButton>(find.byType(ElevatedButton))
+            .onPressed!;
+        submit();
+        submit();
+        await tester.pump();
+        expect(requests, 1);
+        expect(walletRefreshes, 0);
+        expect(find.text('Paiement autorisé'), findsNothing);
+        expect(
+          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          isNull,
+        );
+        pending.complete(
+          confirmed
+              ? http.Response(
+                  jsonEncode({
+                    'status': 'AUTHORIZED',
+                    'payment_id': 'pay_1',
+                    'amount': '25.00',
+                    'currency': 'DZD',
+                    'recipient_reference': 'merchant-1',
+                  }),
+                  200,
+                )
+              : http.Response('{}', 502),
+        );
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        expect(walletRefreshes, confirmed ? 1 : 0);
+        expect(
+          find.text(
+            confirmed ? 'Paiement autorisé' : 'Confirmation en attente',
+          ),
+          findsOneWidget,
+        );
+        submit();
+        await tester.pump();
+        expect(requests, 1);
+      },
+    );
+  }
 }

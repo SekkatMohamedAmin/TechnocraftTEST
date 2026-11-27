@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme.dart';
+import '../../app/motion.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import 'wallet_model.dart';
@@ -12,6 +13,7 @@ class WalletScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.userId,
+    this.revision = 0,
     required this.kycState,
     required this.onPayments,
     required this.onKyc,
@@ -20,6 +22,7 @@ class WalletScreen extends StatefulWidget {
 
   final ApiClient api;
   final String userId;
+  final int revision;
   final String? kycState;
   final VoidCallback onPayments;
   final VoidCallback onKyc;
@@ -41,7 +44,16 @@ class _WalletScreenState extends State<WalletScreen> {
     _load();
   }
 
+  int _loadGeneration = 0;
+
+  @override
+  void didUpdateWidget(covariant WalletScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision) _load();
+  }
+
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -49,13 +61,21 @@ class _WalletScreenState extends State<WalletScreen> {
     try {
       final json = await widget.api.get('/api/v1/wallet');
       final wallet = WalletSnapshot.fromJson(json);
-      if (mounted) setState(() => _wallet = wallet);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _wallet = wallet);
+      }
     } on FormatException {
-      if (mounted) setState(() => _error = 'Solde indisponible');
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _error = 'Solde indisponible');
+      }
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _error = error.message);
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -325,35 +345,42 @@ class _BalanceCard extends StatelessWidget {
                 ],
               )
             else
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: balance,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 31,
-                        height: 1.1,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -.7,
+              BalanceReveal(
+                value: (balance, visible),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: balance,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 31,
+                          height: 1.1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.7,
+                        ),
                       ),
-                    ),
-                    TextSpan(
-                      text: ' $currency',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                      TextSpan(
+                        text: ' $currency',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             const SizedBox(height: 19),
             Row(
               children: [
                 Icon(
-                  error == null ? Icons.check_circle : Icons.wifi_off,
+                  loading
+                      ? Icons.sync
+                      : error == null
+                      ? Icons.account_balance_wallet_outlined
+                      : Icons.info_outline,
                   size: 15,
                   color: error == null
                       ? const Color(0xFF4FE3B0)
@@ -361,9 +388,11 @@ class _BalanceCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  error == null
-                      ? (status ?? 'Solde fourni par le backend')
-                      : 'Hors ligne',
+                  loading
+                      ? 'Actualisation…'
+                      : error == null
+                      ? (status ?? '')
+                      : 'Indisponible',
                   style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 12,
@@ -391,43 +420,45 @@ class _ActionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(18),
-    child: InkWell(
-      onTap: onTap,
+  Widget build(BuildContext context) => PressFeedback(
+    child: Material(
+      color: Colors.white,
       borderRadius: BorderRadius.circular(18),
-      child: Container(
-        height: 94,
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: BeaColors.line),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 39,
-              height: 39,
-              decoration: const BoxDecoration(
-                color: BeaColors.mist,
-                shape: BoxShape.circle,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          height: 94,
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: BeaColors.line),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 39,
+                height: 39,
+                decoration: const BoxDecoration(
+                  color: BeaColors.mist,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: BeaColors.sea, size: 20),
               ),
-              child: Icon(icon, color: BeaColors.sea, size: 20),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: BeaColors.ink,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+              const SizedBox(height: 8),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: BeaColors.ink,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
