@@ -1,41 +1,43 @@
-# TECHNOCRAFT ENSIA × BEA — AI-Powered Biometric Mobile Banking
+# BEA Mobile
 
-> **Core Message**: A modular AI-powered identity and security layer integrated into a digital banking journey.
+A French-language Flutter demo based on the Premium BEA Banking Figma Make prototype. The project includes Android, iOS, and web targets.
 
-This repository houses the solution for the **TECHNOCRAFT ENSIA × BEA Hackathon**: a remote KYC onboarding, biometric authentication, and biometrically authorized QR payment system centered on an explainable, testable AI facial verification pipeline.
+## Run locally
 
-## Status
-**Current Phase**: Milestone 3D — Simulated Wallet & Secure Payment Authorization Foundation implemented alongside JWT auth, KYC session ownership, and CPU-first `ai/` (YuNet + Quality + SFace). Biometric payment authorization is **intentionally blocked** until PAD/liveness is cleared; Flutter app is not implemented yet.
-
-See [project_memory/CURRENT_STATE.md](project_memory/CURRENT_STATE.md) for live status and [project_memory/NEXT_ACTIONS.md](project_memory/NEXT_ACTIONS.md) for the next milestone.
-
-## Planned Repository Structure
-
-```text
-bea/
-├── AGENTS.md                   # Repository-wide engineering contract
-├── GEMINI.md                   # Antigravity workspace instructions
-├── README.md                   # Project overview & entry point
-├── src/
-│   └── TECHNOCRAFT ENSIA × BEA.pdf  # Source specification & development plan
-├── docs/                       # Architecture, requirements, API contracts & decisions
-├── project_memory/             # Persistent cross-session agent memory
-├── ai/                         # (Planned) Standalone AI biometric pipeline & evaluation
-├── backend/                    # (Planned) Modular FastAPI backend & persistence
-├── mobile/flutter_app/         # (Planned) Flutter mobile application
-└── data/synthetic/             # (Planned) Authorized synthetic/public test fixtures
+```sh
+flutter pub get
+flutter run
 ```
 
-## Key Documentation
-- [Engineering Contract](AGENTS.md)
-- [Project Overview](docs/PROJECT_OVERVIEW.md)
-- [Requirements Traceability](docs/REQUIREMENTS_TRACEABILITY.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [AI Pipeline](docs/AI_PIPELINE.md)
-- [Backend Design](docs/BACKEND_DESIGN.md)
-- [API Contract](docs/API_CONTRACT.md)
-- [Security & Privacy](docs/SECURITY_AND_PRIVACY.md)
-- [Testing & Evaluation](docs/TESTING_AND_EVALUATION.md)
-- [Development Workflow](docs/DEVELOPMENT_WORKFLOW.md)
-- [Decisions](docs/DECISIONS.md)
-- [Open Questions](docs/OPEN_QUESTIONS.md)
+Select an available device, or run `flutter run -d chrome` for web.
+
+## Demo flows
+
+- Select **J’ai déjà un compte**, then enter any six digits or tap the Face ID icon to open the sample dashboard.
+- Select **Commencer** to explore onboarding. The simulated verification code is **123456**. Use fictitious details in the form.
+- The dashboard includes accounts, card controls, searchable transaction history, a profile, and simulated QR payments and transfers.
+
+The app uses local sample data. SMS, document capture, biometrics, QR scanning, and banking operations are simulated.
+
+## Checks
+
+```sh
+flutter analyze
+flutter test
+flutter build web
+```
+
+## Connect to the team backend
+
+Set `API_BASE_URL` when starting or building the app. This selects the connected banking flow. The two welcome buttons lead to development login. **Commencer** opens KYC after login and **J’ai déjà un compte** opens the wallet.
+
+```sh
+# Android emulator, when FastAPI runs on this Mac
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+```
+
+For a physical device or another computer, substitute the development server’s reachable LAN address. For web, the server must allow the app origin through CORS, and secure storage requires HTTPS or localhost. Release builds require an HTTPS service. The local design preview runs with `flutter run` and no API URL.
+
+FastAPI development authentication must be enabled for the two test identities, `user_a` and `user_b`. The client stores the issued bearer token in secure storage and returns to login on HTTP 401. The wallet reads the server’s DZD balance. KYC uses the server’s permitted next actions to submit allowlisted document and capture fixture references, run verification, and display all five component results. Dossier submission appears only when permitted. The payment form sends amount, currency, recipient reference and verification session ID. It displays the server’s biometric-evidence rejection when authorization is blocked.
+
+Camera capture, biometric login, SMS, QR scanning and transfers in the offline preview are simulations. The connected workflow uses the development endpoints available in the team’s FastAPI source. Live verification requires a reachable server and the backend team’s configured fixtures and models.

@@ -1,48 +1,48 @@
-# Virtual environments & caches
-ai/.venv/
-backend/.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-
-# Model binaries & local databases (do not commit large weights or runtime DBs)
-ai/models/*.onnx
-ai/models/*.tflite
-ai/models/*.task
-*.db
-*.sqlite3
-
-# OS / IDE
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
 .DS_Store
-Thumbs.db
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
 
-# Flutter / Dart
-mobile/flutter_app/.dart_tool/
-mobile/flutter_app/.flutter-plugins
-mobile/flutter_app/.flutter-plugins-dependencies
-mobile/flutter_app/.packages
-mobile/flutter_app/build/
-mobile/flutter_app/coverage/
-mobile/flutter_app/.metadata
-
-# Android generated files
-mobile/flutter_app/android/.gradle/
-mobile/flutter_app/android/local.properties
-mobile/flutter_app/android/**/captures/
-mobile/flutter_app/android/key.properties
-
-# iOS generated files
-mobile/flutter_app/ios/Flutter/.last_build_id
-mobile/flutter_app/ios/Flutter/Generated.xcconfig
-mobile/flutter_app/ios/Flutter/flutter_export_environment.sh
-mobile/flutter_app/ios/Pods/
-mobile/flutter_app/ios/.symlinks/
-
-# IDE
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
 .idea/
-.vscode/
 
-# Local environment and secrets
-.env
-.env.*
-!.env.example
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
