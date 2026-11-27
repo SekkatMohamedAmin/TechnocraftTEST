@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
@@ -23,7 +23,7 @@ from app.schemas.kyc import (
 from app.security.deps import get_current_user, get_settings
 from app.security.users import AuthenticatedUser
 from app.services import kyc_service
-from app.services.media_storage import delete_media, normalize_content_type, store_video_stream
+from app.services.media_storage import delete_media, normalize_content_type, store_media_stream, store_video_stream
 
 router = APIRouter(prefix="/kyc", tags=["kyc"])
 
@@ -47,8 +47,9 @@ def get_kyc_session(
     session_id: str,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
-    return kyc_service.get_session(db, session_id, actor_user_id=current_user.user_id)
+    return kyc_service.get_session(db, session_id, actor_user_id=current_user.user_id, cfg=cfg)
 
 
 @router.post("/sessions/{session_id}/documents", response_model=KYCSessionResponse)
@@ -57,8 +58,9 @@ def submit_kyc_documents(
     payload: SubmitDocumentsRequest,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
-    return kyc_service.submit_documents(db, session_id, actor_user_id=current_user.user_id, payload=payload)
+    return kyc_service.submit_documents(db, session_id, actor_user_id=current_user.user_id, payload=payload, cfg=cfg)
 
 
 @router.post("/sessions/{session_id}/captures", response_model=KYCSessionResponse)
@@ -67,8 +69,9 @@ def submit_kyc_captures(
     payload: SubmitCapturesRequest,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
-    return kyc_service.submit_captures(db, session_id, actor_user_id=current_user.user_id, payload=payload)
+    return kyc_service.submit_captures(db, session_id, actor_user_id=current_user.user_id, payload=payload, cfg=cfg)
 
 
 @router.post(
@@ -132,6 +135,50 @@ async def upload_kyc_liveness_video(
         raise
 
 
+@router.put(
+    "/sessions/{session_id}/documents/{side}",
+    response_model=KYCSessionResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {ct: {"schema": {"type": "string", "format": "binary"}} for ct in ("image/jpeg", "image/png")},
+        }
+    },
+)
+async def upload_kyc_document_image(
+    session_id: str,
+    side: Literal["front", "back"],
+    request: Request,
+    document_type: Annotated[Literal["national_id", "passport"], Query()],
+    content_type: Annotated[str | None, Header()] = None,
+    content_length: Annotated[int | None, Header(ge=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> KYCSessionResponse:
+    """Upload one ID document side as raw image bytes (DEC-017)."""
+    actor = current_user.user_id
+    await run_in_threadpool(
+        kyc_service.check_document_upload_allowed, db, session_id, actor, side, document_type, cfg
+    )
+    media = await store_media_stream(
+        request.stream(),
+        kind="image",
+        storage_root=cfg.biometric_storage_dir,
+        owner_id=session_id,
+        content_type=normalize_content_type(content_type),
+        max_bytes=cfg.max_document_image_bytes,
+        declared_length=content_length,
+    )
+    try:
+        return await run_in_threadpool(
+            kyc_service.attach_document_image, db, session_id, actor, side, document_type, media, cfg
+        )
+    except BaseException:
+        delete_media(media.path)
+        raise
+
+
 @router.post("/sessions/{session_id}/biometric/verify", response_model=KYCSessionResponse)
 def verify_kyc_biometrics(
     session_id: str,
@@ -151,5 +198,6 @@ def submit_kyc_dossier(
     payload: SubmitDossierRequest,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> SubmitDossierResponse:
-    return kyc_service.submit_dossier(db, session_id, actor_user_id=current_user.user_id, payload=payload)
+    return kyc_service.submit_dossier(db, session_id, actor_user_id=current_user.user_id, payload=payload, cfg=cfg)

@@ -3,9 +3,17 @@ part of 'main.dart';
 enum DemoCase { biometric, qr, payment, camera, offline }
 
 class DemoPreview extends StatefulWidget {
-  const DemoPreview({super.key, required this.child, required this.navigator});
+  const DemoPreview({
+    super.key,
+    required this.child,
+    required this.navigator,
+    this.showControls = true,
+  });
   final Widget child;
   final GlobalKey<NavigatorState> navigator;
+
+  /// The route list and demo-scenario switches (hidden in connected mode).
+  final bool showControls;
   @override
   State<DemoPreview> createState() => _DemoPreviewState();
 }
@@ -161,7 +169,7 @@ class _DemoPreviewState extends State<DemoPreview> {
         builder: (context, box) => Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (box.maxWidth >= 1024) ...[
+            if (box.maxWidth >= 1024 && widget.showControls) ...[
               SizedBox(
                 width: 330,
                 child: SingleChildScrollView(

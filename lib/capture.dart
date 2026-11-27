@@ -1,6 +1,7 @@
 part of 'main.dart';
 
 /// Review a capture locally before moving to the next onboarding step.
+/// Pops with the photo bytes once accepted, or `null`.
 class _PhotoCapture extends StatefulWidget {
   const _PhotoCapture({required this.title, this.selfie = false});
   final String title;
@@ -43,7 +44,7 @@ class _PhotoCaptureState extends State<_PhotoCapture> {
         requestFullMetadata: false,
       );
       if (file == null) {
-        if (mounted && photo == null) Navigator.pop(context, false);
+        if (mounted && photo == null) Navigator.pop(context);
         return;
       }
       try {
@@ -90,7 +91,9 @@ class _PhotoCaptureState extends State<_PhotoCapture> {
           heading(widget.selfie ? 'Votre selfie' : 'Votre document'),
           const SizedBox(height: 8),
           caption(
-            'Aperçu local de démonstration. La photo reste sur cet appareil.',
+            _Live.of(context) == null
+                ? 'Aperçu local de démonstration. La photo reste sur cet appareil.'
+                : 'Vérifiez la lisibilité : la photo sera envoyée au service bancaire pour votre dossier.',
           ),
           const SizedBox(height: 24),
           ClipRRect(
@@ -130,7 +133,7 @@ class _PhotoCaptureState extends State<_PhotoCapture> {
           const SizedBox(height: 22),
           if (photo != null) ...[
             FilledButton(
-              onPressed: working ? null : () => Navigator.pop(context, true),
+              onPressed: working ? null : () => Navigator.pop(context, photo),
               child: const Text('Utiliser cette photo'),
             ),
             const SizedBox(height: 10),

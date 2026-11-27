@@ -542,7 +542,12 @@ class _SignInState extends State<SignIn> {
   String pin = '';
   bool visible = false;
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => _Live.of(context) != null
+      // The backend only offers a development login: no PIN, no Face ID.
+      ? const _ConnectedSignIn()
+      : pinPad(context);
+
+  Widget pinPad(BuildContext context) => Scaffold(
     appBar: AppBar(
       actions: [
         Padding(
@@ -701,6 +706,12 @@ class _AccountOpeningState extends State<AccountOpening> {
   bool savings = false;
   String wilaya = 'Alger';
 
+  /// Connected mode: form values sent as `personal_information` on submit.
+  final details = <String, String>{};
+  KycSession? kyc;
+  bool uploading = false;
+  String? uploadError;
+
   @override
   void dispose() {
     codeFocus.dispose();
@@ -735,6 +746,7 @@ class _AccountOpeningState extends State<AccountOpening> {
             ),
           ),
           keyboardType: keyboard,
+          onSaved: (value) => details[label] = value?.trim() ?? '',
           validator: (value) =>
               (valid?.call(value?.trim() ?? '') ??
                   (value?.trim().isNotEmpty == true))
@@ -745,24 +757,110 @@ class _AccountOpeningState extends State<AccountOpening> {
     ),
   );
 
+  Map<String, String> get personalInformation => {
+    'first_name': details['Prénom'] ?? '',
+    'last_name': details['Nom'] ?? '',
+    'mobile': details['Numéro de mobile'] ?? '',
+    'email': details['Adresse e-mail'] ?? '',
+    'wilaya': wilaya,
+    'account_type': savings ? 'savings' : 'current',
+  };
+
+  /// Connected mode: sends one ID photo (API §8.1). Returns `true` on success.
+  Future<bool> upload(_Live live, Uint8List photo) async {
+    final type = imageContentType(photo);
+    if (type == null) {
+      setState(() => uploadError = 'Format photo non pris en charge (JPEG ou PNG).');
+      return false;
+    }
+    setState(() {
+      uploading = true;
+      uploadError = null;
+    });
+    try {
+      await live.ensureSession();
+      var session = kyc;
+      if (session == null || !session.allows('upload_document_image')) {
+        if (captures > 0) {
+          throw const ApiException(
+            statusCode: 410,
+            code: 'SESSION_EXPIRED',
+            message: 'Le dossier n’est plus modifiable. Recommencez par le recto.',
+          );
+        }
+        session = await live.bank.createKycSession();
+      }
+      if (!session.allows('upload_document_image')) {
+        throw const ApiException(
+          statusCode: 409,
+          code: 'INVALID_STATE_TRANSITION',
+          message: 'Le dossier n’accepte pas de document pour le moment.',
+        );
+      }
+      kyc = session;
+      final updated = await live.bank.uploadDocumentImage(
+        session.id,
+        side: captures == 0 ? DocumentSide.front : DocumentSide.back,
+        type: passport ? DocumentType.passport : DocumentType.nationalId,
+        bytes: photo,
+        contentType: type,
+      );
+      if (mounted) setState(() => kyc = updated);
+      return true;
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          uploadError = e.message;
+          // An expired session cannot take the remaining side: restart.
+          if (e.statusCode == 410) {
+            kyc = null;
+            captures = 0;
+          }
+        });
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => uploading = false);
+    }
+  }
+
   Future<void> advance() async {
     if (step == 0 && !form.currentState!.validate()) return;
+    if (step == 0) form.currentState!.save();
+    final live = _Live.read(context);
     if (step == 2 && captures < (passport ? 1 : 2)) {
-      final accepted = await open<bool>(
-        context,
-        _PhotoCapture(
-          title: passport
-              ? 'Passeport'
-              : captures == 0
-              ? 'Recto du document'
-              : 'Verso du document',
-        ),
-      );
-      if (mounted && accepted == true) setState(() => captures++);
+      final title = passport
+          ? 'Passeport'
+          : captures == 0
+          ? 'Recto du document'
+          : 'Verso du document';
+      final photo = live == null
+          ? await open<Uint8List>(context, _PhotoCapture(title: title))
+          : await live.takePhoto(context, title);
+      if (!mounted || photo == null) return;
+      if (live != null && !await upload(live, photo)) return;
+      if (mounted) setState(() => captures++);
       return;
     }
     if (step == 2) {
-      open(context, const BiometricVerification());
+      if (live == null) {
+        open(context, const BiometricVerification());
+        return;
+      }
+      final restart = await open<bool>(
+        context,
+        BiometricVerification(
+          kycSessionId: kyc?.id,
+          personalInformation: personalInformation,
+        ),
+      );
+      // A rejected or expired dossier cannot continue: start a new one.
+      if (mounted && restart == true) {
+        setState(() {
+          kyc = null;
+          captures = 0;
+        });
+      }
       return;
     }
 
@@ -988,7 +1086,11 @@ class _AccountOpeningState extends State<AccountOpening> {
                     if (step == 1) ...[
                       heading('Vérifiez votre mobile'),
                       const SizedBox(height: 12),
-                      caption('Démonstration · Utilisez le code 123456.'),
+                      caption(
+                        _Live.of(context) == null
+                            ? 'Démonstration · Utilisez le code 123456.'
+                            : 'Code SMS simulé : aucun SMS n’est envoyé par le serveur. Utilisez le code 123456.',
+                      ),
                       const SizedBox(height: 24),
                       Stack(
                         children: [
@@ -1082,14 +1184,34 @@ class _AccountOpeningState extends State<AccountOpening> {
                         onSelect: (v) => setState(() {
                           passport = v;
                           captures = 0;
+                          // All sides of one dossier share a document type.
+                          kyc = null;
+                          uploadError = null;
                         }),
                       ),
+                    if (step == 2 && _Live.of(context) != null) ...[
+                      const SizedBox(height: 14),
+                      caption(
+                        uploading
+                            ? 'Envoi du document au service bancaire…'
+                            : 'Mode connecté · session ouverte par la connexion de démonstration (serveur de développement).',
+                      ),
+                      if (uploadError != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            uploadError!,
+                            style: const TextStyle(color: Color(0xffc63737)),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),
             ),
             FilledButton(
-              onPressed: [terms, code.text == '123456', true, true][step]
+              onPressed:
+                  [terms, code.text == '123456', !uploading, true][step]
                   ? advance
                   : null,
               child: Text(

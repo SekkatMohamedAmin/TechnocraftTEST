@@ -1,23 +1,44 @@
-"""Simulated payment authorization API v1 endpoint."""
+"""Simulated payment API v1: authorization, biometric step-up verification, and history."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
+from app.api.v1.kyc import get_verification_adapter
 from app.core.config import Settings
 from app.db.session import get_db
-from app.schemas.wallet import PaymentAuthorizeRequest, PaymentAuthorizeResponse
+from app.schemas.biometric import PaymentVerificationChallengeResponse, PaymentVerificationResultResponse
+from app.schemas.wallet import (
+    PaymentAuthorizeRequest,
+    PaymentAuthorizeResponse,
+    PaymentHistoryResponse,
+    PaymentVerificationCreateRequest,
+)
 from app.security.deps import get_current_user, get_settings
 from app.security.users import AuthenticatedUser
+from app.services import step_up_service
+from app.services.media_storage import delete_media, normalize_content_type, store_media_stream
 from app.services.payment_policy import PaymentAuthorizationPolicy
-from app.services.payment_service import authorize_payment
+from app.services.payment_service import authorize_payment, list_payments
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
 
 def get_payment_policy(request: Request) -> PaymentAuthorizationPolicy:
     return request.app.state.payment_policy
+
+
+@router.get("", response_model=PaymentHistoryResponse)
+def list_my_payments(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> PaymentHistoryResponse:
+    return list_payments(db, current_user.user_id, limit=limit)
 
 
 @router.post("/authorize", response_model=PaymentAuthorizeResponse)
@@ -35,3 +56,61 @@ def authorize_my_payment(
         policy=policy,
         cfg=cfg,
     )
+
+
+@router.post(
+    "/verifications",
+    response_model=PaymentVerificationChallengeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_payment_verification(
+    payload: PaymentVerificationCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> PaymentVerificationChallengeResponse:
+    """Issue a head-turn challenge bound to one payment intent (DEC-017)."""
+    return step_up_service.create_verification(db, current_user.user_id, payload, cfg=cfg)
+
+
+@router.put(
+    "/verifications/{verification_id}/video",
+    response_model=PaymentVerificationResultResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                ct: {"schema": {"type": "string", "format": "binary"}}
+                for ct in ("video/mp4", "video/quicktime", "video/webm", "video/x-msvideo")
+            },
+        }
+    },
+)
+async def upload_payment_verification_video(
+    verification_id: str,
+    request: Request,
+    content_type: Annotated[str | None, Header()] = None,
+    content_length: Annotated[int | None, Header(ge=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+    adapter: object = Depends(get_verification_adapter),
+) -> PaymentVerificationResultResponse:
+    """Upload the raw challenge video; the step-up is evaluated synchronously."""
+    actor = current_user.user_id
+    await run_in_threadpool(step_up_service.check_video_upload_allowed, db, verification_id, actor)
+    media = await store_media_stream(
+        request.stream(),
+        kind="video",
+        storage_root=cfg.biometric_storage_dir,
+        owner_id=verification_id,
+        content_type=normalize_content_type(content_type),
+        max_bytes=cfg.max_liveness_video_bytes,
+        declared_length=content_length,
+    )
+    try:
+        return await run_in_threadpool(
+            step_up_service.run_verification, db, verification_id, actor, media, adapter, cfg
+        )
+    finally:
+        delete_media(media.path)

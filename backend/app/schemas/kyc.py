@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class StrictRequestModel(BaseModel):
@@ -66,6 +66,16 @@ class VerificationOutcomeResponse(BaseModel):
     reason: str
     ai_latency_ms: Optional[float] = None
     executed_at: datetime
+    # Server-only enrollment embedding (float32 bytes); private attributes are never serialised.
+    _enrollment_embedding: Optional[bytes] = PrivateAttr(default=None)
+
+    @property
+    def enrollment_embedding(self) -> Optional[bytes]:
+        return self._enrollment_embedding
+
+    @enrollment_embedding.setter
+    def enrollment_embedding(self, value: Optional[bytes]) -> None:
+        self._enrollment_embedding = value
 
 
 class LivenessChallengeResponse(BaseModel):
@@ -112,3 +122,4 @@ class SubmitDossierResponse(BaseModel):
     dossier_id: str
     state: str
     submitted_at: datetime
+    biometric_enrolled: bool = False

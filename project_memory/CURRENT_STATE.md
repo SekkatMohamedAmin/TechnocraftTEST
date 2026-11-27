@@ -1,7 +1,7 @@
 # Current State
 
 **Last Updated**: 2026-11-27  
-**Current Phase**: DEC-015 Active Head-Turn Challenge Liveness — implemented, test-verified, not yet validated on real recordings
+**Current Phase**: DEC-017 Design-Connected Flow — designed Flutter app runs against the real backend (document upload, enrollment, per-payment step-up); not yet run on a phone
 
 ## What Currently Works (verified in session on 2026-11-27)
 - **AI Workspace (`ai/.venv`)**:
@@ -17,7 +17,7 @@
     - `POST /kyc/sessions/{id}/liveness/challenge` and `PUT /kyc/sessions/{id}/liveness/video` (raw video body, private bounded storage, deleted after verification or on session expiry).
     - The adapter's `verify_active_challenge_session`, which matches the ID fixture against a frame from the challenge video.
     - The `BEA_LIVENESS_POLICY` setting. With `active_challenge`, an end-to-end KYC approval followed by a successful payment is possible.
-  - Tests: from `backend/`, `PYTHONPATH="..;." .venv/Scripts/python -m pytest tests -q` → **51 passed**.
+  - Tests: from `backend/`, `PYTHONPATH="..;." .venv/Scripts/python -m pytest tests -q` → **82 passed**.
 - **Default stays fail-closed**: `BEA_LIVENESS_POLICY=strict_pad` keeps the earlier behaviour (no auto-approval, payments rejected).
 
 ## What Does Not Exist / Is Not Started Yet

@@ -125,3 +125,20 @@
 - **Context**: `front` (Boukhari Abdallah Yasser) moved the Flutter app to the repository root, branched from `main` before the backend/AI work. `AGENTS.md`, `.gitignore`, and the docs expected `mobile/flutter_app/`.
 - **Decision**: Keep the developer's root layout (`lib/`, `test/`, `assets/`, `android/`, `ios/`, `web/`, `pubspec.yaml`). Merge `front` into `integrate/front-backend` (based on `feature/backend-ai`). Combine `.gitignore`: keep all Python, model, database, biometric-media and `.env` rules, and add root-level Flutter rules. Combine `README.md`: project overview plus the mobile run guide. Update path references in `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/REQUIREMENTS_TRACEABILITY.md`.
 - **Alternatives Considered**: Moving the app into `mobile/flutter_app/` (rejected for now: it would rewrite another developer's just-published work without coordination).
+
+## DEC-017 — Design-Connected Flow: Document Upload, Biometric Enrollment, Payment Step-Up
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (user decisions: Android + iOS demo targets; build step-up verification; add document upload; edit on `integrate/front-backend`)
+- **Context**: The designed Flutter screens (from `front`) ran only on fake data; the connected screens were plain test UIs. Payments could only be authorised inside the KYC onboarding session (same session, before `/submit`, within 10 minutes), so "open an account, pay later" was impossible. ID documents were server fixtures chosen by the client.
+- **Decision**:
+  1. **ID document upload**: `PUT /kyc/sessions/{id}/documents/{side}` (raw JPEG/PNG, 8 MB cap, signature + header-dimension check before decoding, private storage). The uploaded front image is the identity anchor for the challenge match, so fixtures are not needed. Images are deleted at a final decision or on expiry.
+  2. **Enrollment**: on approval the frontal challenge-frame SFace embedding is held server-side and becomes the user's active `biometric_templates` row on dossier submission. Re-enrollment deactivates the previous template.
+  3. **Payment step-up**: `POST /payments/verifications` binds a fresh head-turn challenge to one payment intent (amount, currency, recipient). `PUT .../video` evaluates the challenge and matches a frontal frame against the enrolled template (threshold 0.363, uncalibrated). `POST /payments/authorize` with the `pver_` id requires APPROVED, fresh, unused and an exact intent match, and is consumed atomically with the debit.
+  4. **History / status**: `GET /payments` (own payments) and `GET /biometric/enrollment`. No embeddings or similarity scores are returned on step-up.
+  5. The legacy KYC-session payment path stays for backward compatibility.
+- **Limitations**:
+  - Every DEC-015 limitation still applies: weak liveness, not PAD, and uncalibrated thresholds.
+  - Templates are stored **unencrypted** (OQ-07).
+  - Sign-in is still `dev-login`; there is no real registration, PIN or biometric login.
+  - Uploaded ID images are real personal biometric data: use synthetic or consented documents only.
+- **Alternatives Considered**: reusing the KYC session for one payment right after onboarding (rejected: only one payment per onboarding); keeping fixture documents (rejected by the user).

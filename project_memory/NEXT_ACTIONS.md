@@ -2,6 +2,9 @@
 
 Prioritized tasks with measurable acceptance criteria.
 
+## 0. [P0] Run the connected app on a real phone (KI-24)
+- The user installs Android Studio and accepts the SDK licences. Then run `flutter run --dart-define=API_BASE_URL=http://<PC LAN IP>:8000` on an Android phone (backend bound to `0.0.0.0`). Walk through: account opening with synthetic/consented ID photos → head-turn challenge → enrollment → QR payment step-up → receipt. Check the mirroring constant, codec, size and timing. iOS: the same on a Mac with Xcode.
+
 ## 1. [P0] Validate the active challenge on real, consented recordings (`KI-12`)
 - Record team-volunteer head-turn videos on the target phones (mp4). Measure the yaw ranges, the identity cosine at about 30° yaw, and whether the files are mirrored. Adjust the `ActiveChallengeConfig` thresholds only from those measurements.
 - **Acceptance**: at least 10 consented clips per person pass the correct challenge, and the same clips fail mismatched challenges. Results are recorded in `ai/evaluation/results/`.

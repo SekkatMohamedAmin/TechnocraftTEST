@@ -22,18 +22,33 @@ class ApiClient {
   final http.Client _client;
   final Future<void> Function()? onUnauthorized;
 
-  Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
+      _send('GET', path, query: query);
 
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, Object?> body = const {},
-  }) => _send('POST', path, body: body);
+    Duration? timeout,
+  }) => _send('POST', path, body: body, timeout: timeout);
 
-  Future<Map<String, dynamic>> _send(
-    String method,
+  /// Uploads raw bytes (not JSON, not multipart) with an explicit
+  /// `Content-Type`, as required by the document and video upload endpoints.
+  Future<Map<String, dynamic>> putBytes(
     String path, {
-    Map<String, Object?>? body,
-  }) async {
+    required Uint8List bytes,
+    required String contentType,
+    Map<String, String>? query,
+    Duration timeout = AppConfig.uploadTimeout,
+  }) => _send(
+    'PUT',
+    path,
+    bytes: bytes,
+    contentType: contentType,
+    query: query,
+    timeout: timeout,
+  );
+
+  Uri _resolve(String path, Map<String, String>? query) {
     final origin = Uri.tryParse(baseUrl);
     if (origin == null ||
         !origin.hasAuthority ||
@@ -54,9 +69,35 @@ class ApiClient {
         message: 'La version de production exige une URL API HTTPS.',
       );
     }
+    if (query == null || query.isEmpty) return uri;
+    return uri.replace(queryParameters: {...uri.queryParameters, ...query});
+  }
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+    Uint8List? bytes,
+    String? contentType,
+    Map<String, String>? query,
+    Duration? timeout,
+  }) async {
+    assert(body == null || bytes == null, 'Send JSON or raw bytes, not both.');
+    final uri = _resolve(path, query);
+    final limit = timeout ?? AppConfig.requestTimeout;
     final (token, _) = await _tokenStore.readSession();
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
+    if (bytes != null) {
+      if (contentType == null || contentType.isEmpty) {
+        throw const ApiException(
+          statusCode: 0,
+          code: 'CONFIGURATION',
+          message: 'Type de fichier inconnu.',
+        );
+      }
+      headers['Content-Type'] = contentType;
+    }
     if (path != '/api/v1/auth/dev-login' && token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
@@ -66,12 +107,10 @@ class ApiClient {
         ..followRedirects = false
         ..headers.addAll(headers);
       if (body != null) request.body = jsonEncode(body);
-      final streamed = await _client
-          .send(request)
-          .timeout(AppConfig.requestTimeout);
-      final response = await http.Response.fromStream(
-        streamed,
-      ).timeout(AppConfig.requestTimeout);
+      // `bodyBytes` sets Content-Length and leaves Content-Type untouched.
+      if (bytes != null) request.bodyBytes = bytes;
+      final streamed = await _client.send(request).timeout(limit);
+      final response = await http.Response.fromStream(streamed).timeout(limit);
       if (response.statusCode == 401) {
         final (activeToken, _) = await _tokenStore.readSession();
         if (token != null && activeToken == token) {
@@ -128,17 +167,43 @@ class ApiClient {
       403 => 'Cette opération n’est pas autorisée pour votre compte.',
       404 => 'Service ou dossier introuvable. Vérifiez la configuration.',
       410 => 'Cette session KYC a expiré. Créez une nouvelle session.',
+      413 => 'Fichier trop volumineux pour le service. Réessayez.',
+      415 => 'Format de fichier non accepté par le service.',
       409 when code == 'INSUFFICIENT_BALANCE' =>
         'Le solde est insuffisant pour ce paiement.',
       409 when code == 'WALLET_INACTIVE' => 'Votre portefeuille est inactif.',
+      409 when code == 'VERIFICATION_EXPIRED_STALE' =>
+        'La vérification d’identité est trop ancienne. Recommencez la vérification.',
       409
-          when code == 'VERIFICATION_EXPIRED_STALE' ||
-              code == 'VERIFICATION_SESSION_EXPIRED' =>
-        'La vérification d’identité a expiré. Ouvrez un nouveau dossier.',
+          when code == 'VERIFICATION_SESSION_EXPIRED' ||
+              code == 'VERIFICATION_EXPIRED' ||
+              code == 'LIVENESS_CHALLENGE_EXPIRED' =>
+        'La vérification a expiré. Recommencez.',
       409 when code == 'BIOMETRIC_VERIFICATION_INSUFFICIENT' =>
         'Paiement bloqué : les preuves biométriques disponibles ne suffisent pas à autoriser ce paiement.',
+      409 when code == 'BIOMETRIC_NOT_ENROLLED' =>
+        'Aucun visage n’est enrôlé pour ce compte. Ouvrez un compte pour enregistrer votre biométrie.',
+      409 when code == 'VERIFICATION_PAYMENT_MISMATCH' =>
+        'Le paiement ne correspond pas à la vérification effectuée. Recommencez.',
+      409 when code == 'STEP_UP_REQUIRED' =>
+        'Ce paiement exige une nouvelle vérification faciale. Recommencez la confirmation.',
+      409 when code == 'VERIFICATION_NOT_APPROVED' =>
+        'La vérification biométrique n’a pas été approuvée.',
+      409
+          when code == 'VERIFICATION_ALREADY_USED' ||
+              code == 'VERIFICATION_SESSION_ALREADY_CONSUMED' ||
+              code == 'LIVENESS_CHALLENGE_ALREADY_USED' =>
+        'Cette vérification a déjà été utilisée. Recommencez.',
+      409 when code == 'LIVENESS_ATTEMPTS_EXHAUSTED' =>
+        'Nombre maximal de tentatives atteint : votre dossier passe en examen manuel.',
+      409 when code == 'DOCUMENT_TYPE_MISMATCH' =>
+        'Le recto et le verso doivent provenir du même type de document.',
       409 =>
         'Cette opération ne peut pas être effectuée dans l’état actuel du dossier.',
+      422 when code == 'INVALID_IMAGE' =>
+        'Image illisible ou de dimensions non conformes. Reprenez la photo.',
+      422 when code == 'EMPTY_MEDIA' || code == 'MEDIA_SIGNATURE_MISMATCH' =>
+        'Fichier vide ou invalide. Recommencez la capture.',
       422 =>
         'Les informations envoyées ne respectent pas les règles du service.',
       >= 500 =>

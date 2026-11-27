@@ -103,10 +103,14 @@ class Operation {
     required this.reference,
     this.memo = '',
     this.incoming = false,
+    this.date,
   });
   final String name, detail, time, day, amount;
   final String type, party, reference, memo;
   final int novemberDay;
+
+  /// Real date of a server payment; `null` for the fixed November samples.
+  final DateTime? date;
   final IconData icon;
   final bool incoming;
   String get total => '${incoming ? '+' : '−'} $amount DZD';
@@ -175,7 +179,19 @@ class _BankingState extends State<Banking> {
     'Compte Devises',
   ];
   _DemoWallet get wallet => _DemoWalletScope.of(context);
-  List<String> get amounts => [
+
+  /// Server data in connected mode; `null` for the design preview.
+  _Live? get live => _Live.of(context);
+
+  /// Connected mode has a single simulated DZD wallet.
+  List<String> get accountNames =>
+      live != null ? const ['Compte Courant'] : accounts;
+  List<Operation> get operations => live?.operations ?? wallet.operations;
+
+  List<String> get amounts => live != null
+      ? [formatDecimalAmount(live!.wallet?.balance ?? '0.00')]
+      : demoAmounts;
+  List<String> get demoAmounts => [
     '${formatWholeAmount(wallet.available.toString())},00',
     '3 520 000,00',
     '2 450,00',
@@ -196,10 +212,19 @@ class _BankingState extends State<Banking> {
   DateTimeRange? period;
   int? lastSpent;
   double tabDirection = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _Live.read(context)?.refresh();
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final spent = wallet.spent;
+    final spent = live?.revision ?? wallet.spent;
     if (lastSpent != null && spent != lastSpent) {
       tabDirection = -1;
       tab = 0;
@@ -244,6 +269,8 @@ class _BankingState extends State<Banking> {
             ),
       actions: [
         if (tab == 0) ...[
+          // The sample notifications have no server equivalent.
+          if (live == null)
           IconButton(
             tooltip: 'Notifications',
             icon: Badge(
@@ -415,9 +442,13 @@ class _BankingState extends State<Banking> {
   );
 
   List<Widget> dashboard() => [
-    heading('Bonjour, Ahmed'),
+    heading(live == null ? 'Bonjour, Ahmed' : 'Bonjour'),
     const SizedBox(height: 6),
-    caption('Bienvenue sur BEA Mobile'),
+    caption(
+      live == null
+          ? 'Bienvenue sur BEA Mobile'
+          : 'Serveur de développement · ${live!.bank.userLabel} · solde simulé',
+    ),
     const SizedBox(height: 19),
     Container(
       padding: const EdgeInsets.fromLTRB(20, 13, 20, 24),
@@ -456,13 +487,13 @@ class _BankingState extends State<Banking> {
                   PopupMenuButton<int>(
                     onSelected: (value) => setState(() => account = value),
                     itemBuilder: (_) => [
-                      for (var i = 0; i < accounts.length; i++)
-                        PopupMenuItem(value: i, child: Text(accounts[i])),
+                      for (var i = 0; i < accountNames.length; i++)
+                        PopupMenuItem(value: i, child: Text(accountNames[i])),
                     ],
                     child: Row(
                       children: [
                         Text(
-                          accounts[account],
+                          accountNames[account],
                           style: const TextStyle(color: Colors.white),
                         ),
                         assetIcon('expand', size: 16, color: Colors.white70),
@@ -482,7 +513,12 @@ class _BankingState extends State<Banking> {
                   ),
                 ],
               ),
-              if (showBalance)
+              if (live != null && live!.wallet == null)
+                Text(
+                  live!.error ?? 'Chargement du solde…',
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                )
+              else if (showBalance)
                 BalanceReveal(
                   value: (account, amounts[account]),
                   child: FittedBox(
@@ -498,8 +534,8 @@ class _BankingState extends State<Banking> {
                         ),
                         children: [
                           TextSpan(text: amounts[account].split(',').first),
-                          const TextSpan(
-                            text: ',00',
+                          TextSpan(
+                            text: ',${amounts[account].split(',').last}',
                             style: TextStyle(
                               fontSize: 22,
                               color: Colors.white70,
@@ -581,8 +617,24 @@ class _BankingState extends State<Banking> {
         ),
       ],
     ),
-    operationList(wallet.operations.take(4)),
+    if (live != null && operations.isEmpty)
+      panel(caption(live!.loading ? 'Chargement…' : 'Aucune opération pour le moment.'))
+    else
+      operationList(operations.take(4)),
     const SizedBox(height: 16),
+    if (live != null && live!.enrolled != true)
+      panel(
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: roundIcon(Icons.verified_user_outlined),
+          title: const Text('Biométrie non enrôlée'),
+          subtitle: const Text(
+            'Ouvrez un compte pour enregistrer votre visage et confirmer vos paiements.',
+          ),
+          onTap: () => open(context, const AccountOpening()),
+        ),
+      )
+    else
     panel(
       ListTile(
         contentPadding: EdgeInsets.zero,
@@ -774,8 +826,13 @@ class _BankingState extends State<Banking> {
           eyebrow('AVOIRS TOTAUX'),
           const SizedBox(height: 10),
           heading(
-            '${formatWholeAmount((wallet.available + 3520000).toString())},00 DZD',
+            live != null
+                ? '${amounts.first} DZD'
+                : '${formatWholeAmount((wallet.available + 3520000).toString())},00 DZD',
           ),
+          if (live != null)
+            caption('Portefeuille simulé du serveur de développement')
+          else ...[
           const SizedBox(height: 17),
           LinearProgressIndicator(
             value: currentShare / 100,
@@ -787,6 +844,7 @@ class _BankingState extends State<Banking> {
           caption(
             '● Courant · $currentShare %     ● Épargne · ${100 - currentShare} %',
           ),
+          ],
         ],
       ),
     ),
@@ -794,7 +852,7 @@ class _BankingState extends State<Banking> {
     panel(
       Column(
         children: [
-          for (var i = 0; i < accounts.length; i++)
+          for (var i = 0; i < accountNames.length; i++)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: roundIcon(
@@ -882,6 +940,7 @@ class _BankingState extends State<Banking> {
     panel(
       Column(
         children: [
+          if (live == null) ...[
           detailRow('Plafond mensuel', '86 400,00 / 300 000,00 DZD'),
           const LinearProgressIndicator(
             value: .288,
@@ -890,6 +949,7 @@ class _BankingState extends State<Banking> {
             minHeight: 6,
             borderRadius: BorderRadius.all(Radius.circular(8)),
           ),
+          ],
           const SizedBox(height: 12),
           setting(
             'Paiements en ligne',
@@ -915,10 +975,11 @@ class _BankingState extends State<Banking> {
   ];
 
   Future<void> choosePeriod() async {
+    final now = DateTime.now();
     final range = await showDateRangePicker(
       context: context,
-      firstDate: DateTime(2025, 11, 1),
-      lastDate: DateTime(2025, 11, 30),
+      firstDate: live != null ? DateTime(now.year - 1) : DateTime(2025, 11, 1),
+      lastDate: live != null ? now : DateTime(2025, 11, 30),
       initialDateRange: period,
     );
     if (mounted && range != null) setState(() => period = range);
@@ -929,8 +990,11 @@ class _BankingState extends State<Banking> {
     String searchable(String value) =>
         value.toLowerCase().replaceAll(RegExp(r'[\s\u202f\u00a0]+'), '');
     final query = searchable(search.text);
-    final visible = wallet.operations.where((t) {
-      final date = DateTime(2025, 11, t.novemberDay);
+    final visible = operations.where((t) {
+      final when = t.date;
+      final date = when != null
+          ? DateTime(when.year, when.month, when.day)
+          : DateTime(2025, 11, t.novemberDay);
       return (period == null ||
               (!date.isBefore(period!.start) && !date.isAfter(period!.end))) &&
           (filter == 0 || t.incoming == (filter == 1)) &&
@@ -983,12 +1047,25 @@ class _BankingState extends State<Banking> {
             ),
           if (period != null)
             InputChip(
-              label: Text('${period!.start.day}–${period!.end.day} nov.'),
+              label: Text(
+                live != null
+                    ? '${formatDate(period!.start)} – ${formatDate(period!.end)}'
+                    : '${period!.start.day}–${period!.end.day} nov.',
+              ),
               onDeleted: () => setState(() => period = null),
             ),
         ],
       ),
       const SizedBox(height: 9),
+      // The November totals are sample figures; connected mode lists only
+      // server payments and says how many rejected attempts are not shown.
+      if (live != null)
+        caption(
+          live!.rejectedCount == 0
+              ? 'Paiements autorisés par le serveur.'
+              : 'Paiements autorisés par le serveur · ${live!.rejectedCount} tentative(s) refusée(s) non affichée(s), aucun débit.',
+        )
+      else
       Row(
         children: [
           Expanded(
@@ -1077,6 +1154,30 @@ class _BankingState extends State<Banking> {
         children: [
           portrait(32),
           const SizedBox(width: 14),
+          if (live != null)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    live!.bank.userLabel,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const Text(
+                    'Connexion de démonstration (serveur de développement)',
+                    style: TextStyle(color: muted),
+                  ),
+                  const SizedBox(height: 8),
+                  live!.enrolled == true
+                      ? const _Verified('Biométrie enrôlée')
+                      : caption('Biométrie non enrôlée'),
+                ],
+              ),
+            )
+          else
           const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1098,6 +1199,8 @@ class _BankingState extends State<Banking> {
     panel(
       Column(
         children: [
+          // A local Face ID / fingerprint toggle has no effect on the server.
+          if (live == null)
           setting(
             'Connexion biométrique',
             'Face ID et empreinte digitale',
@@ -1155,10 +1258,17 @@ class _BankingState extends State<Banking> {
     ),
     const SizedBox(height: 10),
     OutlinedButton(
-      onPressed: () => Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const Intro()),
-        (_) => false,
-      ),
+      onPressed: () {
+        final connected = _Live.read(context);
+        if (connected != null) {
+          unawaited(connected.bank.signOut());
+          connected.clear();
+        }
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const Intro()),
+          (_) => false,
+        );
+      },
       child: const Text('Se déconnecter'),
     ),
     const SizedBox(height: 7),
@@ -1484,11 +1594,11 @@ class _TransferAmountState extends State<TransferAmount> {
                   const SizedBox(height: 8),
                   Center(
                     child: caption(
-                      'Disponible : ${formatWholeAmount(_DemoWalletScope.of(context).available.toString())},00 DZD',
+                      'Disponible : ${formatWholeAmount(availableBalance(context).toString())},00 DZD',
                     ),
                   ),
                   if (int.parse(amount) >
-                      _DemoWalletScope.of(context).available)
+                      availableBalance(context))
                     Semantics(
                       liveRegion: true,
                       child: const Padding(
@@ -1533,7 +1643,7 @@ class _TransferAmountState extends State<TransferAmount> {
                     onPressed:
                         int.parse(amount) == 0 ||
                             int.parse(amount) >
-                                _DemoWalletScope.of(context).available
+                                availableBalance(context)
                         ? null
                         : () => open(
                             context,

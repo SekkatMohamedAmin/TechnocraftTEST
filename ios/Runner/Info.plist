@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Scannez un QR marchand ou photographiez votre document et votre selfie à votre demande.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>BEA Mobile n’enregistre pas le son : les vidéos de vérification sont muettes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Sélectionnez une image de QR marchand à scanner.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

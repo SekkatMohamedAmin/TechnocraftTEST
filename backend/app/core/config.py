@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     liveness_challenge_ttl_seconds: int = 120
     liveness_max_attempts: int = 3
     max_liveness_video_bytes: int = 15 * 1024 * 1024  # 15 MB
+    max_document_image_bytes: int = 8 * 1024 * 1024  # 8 MB (DEC-017)
     # OpenCV Zoo's published SFace cosine threshold. Vendor default, NOT calibrated on our population (KI-04).
     identity_match_threshold: float = 0.363
 
@@ -51,6 +52,9 @@ class Settings(BaseSettings):
     supported_currency: str = "DZD"
     default_simulated_wallet_balance: str = "10000.00"
     payment_verification_max_age_minutes: int = 10
+    # DEC-017: payments require a per-payment step-up (`pver_` id). The legacy KYC-session path
+    # (DEC-014) is kept only for backward compatibility and is OFF by default.
+    allow_kyc_session_payments: bool = False
     cors_allow_origins: list[str] = []
 
     model_config = SettingsConfigDict(

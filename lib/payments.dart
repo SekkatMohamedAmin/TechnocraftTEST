@@ -457,6 +457,8 @@ class _DemoReviewState extends State<DemoReview> {
 
   Future<void> confirm() async {
     if (reading) return;
+    final live = _Live.read(context);
+    if (live != null) return confirmConnected(live);
     HapticFeedback.selectionClick();
     setState(() => reading = true);
     await Future<void>.delayed(const Duration(milliseconds: 850));
@@ -486,6 +488,26 @@ class _DemoReviewState extends State<DemoReview> {
       );
       return;
     }
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => _DemoSuccess(item: item, merchant: merchant),
+      ),
+      (route) => route.isFirst,
+    );
+  }
+
+  /// Connected mode: a fresh server-side face step-up replaces the simulated
+  /// fingerprint (OS biometrics do not satisfy the AI requirement).
+  Future<void> confirmConnected(_Live live) async {
+    setState(() => reading = true);
+    final request = PaymentRequest.whole(
+      widget.amount,
+      recipientReference(name: widget.recipient, last: widget.last),
+    );
+    final item = await _payWithStepUp(context, live, request);
+    if (!mounted) return;
+    setState(() => reading = false);
+    if (item == null) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => _DemoSuccess(item: item, merchant: merchant),
@@ -559,7 +581,7 @@ class _DemoReviewState extends State<DemoReview> {
                         if (merchant) ...[
                           detailRow(
                             'Solde',
-                            '${formatWholeAmount(_DemoWalletScope.of(context).available.toString())},00 DZD',
+                            '${formatWholeAmount(availableBalance(context).toString())},00 DZD',
                           ),
                           const Divider(height: 1),
                         ],
@@ -572,7 +594,8 @@ class _DemoReviewState extends State<DemoReview> {
                       ],
                     ),
                   ),
-                  if (!merchant) ...[
+                  // The API has no memo field, so it is not offered when connected.
+                  if (!merchant && _Live.of(context) == null) ...[
                     const SizedBox(height: 18),
                     const Text('Motif (facultatif)'),
                     const SizedBox(height: 8),
@@ -608,7 +631,9 @@ class _DemoReviewState extends State<DemoReview> {
                           radius: 31,
                           backgroundColor: Colors.white,
                           child: assetIcon(
-                            'fingerprint',
+                            _Live.of(context) != null
+                                ? 'portrait'
+                                : 'fingerprint',
                             color: reading ? navy : teal,
                             size: 35,
                           ),
@@ -616,7 +641,11 @@ class _DemoReviewState extends State<DemoReview> {
                       ),
                       const SizedBox(height: 13),
                       Text(
-                        reading
+                        _Live.of(context) != null
+                            ? (reading
+                                  ? 'Vérification faciale en cours…'
+                                  : 'Confirmer par un défi vidéo (mouvements de tête)')
+                            : reading
                             ? 'Lecture de l’empreinte…'
                             : merchant
                             ? 'Touchez pour confirmer avec votre empreinte'
@@ -791,7 +820,12 @@ Future<void> showReceipt(BuildContext context, Operation item) {
     ('Type', item.type),
     (item.incoming ? 'Émetteur' : 'Bénéficiaire', item.party),
     ('Compte', 'Compte Courant •••• 1234'),
-    ('Date et heure', '${item.novemberDay} nov. 2025 · ${item.time}'),
+    (
+      'Date et heure',
+      item.date != null
+          ? '${formatDate(item.date!)} · ${item.time}'
+          : '${item.novemberDay} nov. 2025 · ${item.time}',
+    ),
     ('Référence', reference),
     ('Frais', '0,00 DZD'),
     if (item.memo.isNotEmpty) ('Motif', item.memo),

@@ -36,6 +36,7 @@ def test_settings(storage_dir: Path) -> Settings:  # overrides conftest fixture 
         dev_auth_enabled=True,
         biometric_fixtures_enabled=True,
         jwt_secret_key="test-only-ephemeral-signing-key-32bytes!",
+        allow_kyc_session_payments=True,  # these suites exercise the legacy DEC-014 path
         biometric_storage_dir=storage_dir,
         liveness_policy="active_challenge",
         max_liveness_video_bytes=2 * 1024 * 1024,
@@ -109,7 +110,7 @@ class _ScriptedChallengeAdapter:
     def verify_session(self, session_id, document_metadata, capture_metadata):  # pragma: no cover - unused
         raise AssertionError("fixture path must not be used for challenge sessions")
 
-    def verify_active_challenge_session(self, session_id, document_metadata, video_path, expected_sequence):
+    def verify_active_challenge_session(self, session_id, document_metadata, video_path, expected_sequence, **_kw):
         assert Path(video_path).is_file()
         self.seen_paths.append(Path(video_path))
         self.seen_sequences.append(list(expected_sequence))

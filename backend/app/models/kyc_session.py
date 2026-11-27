@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from sqlalchemy import JSON, DateTime, String, Text
+from sqlalchemy import JSON, DateTime, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -42,6 +42,10 @@ class KYCSession(Base):
     verification_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     # Server-only liveness challenge state (steps, expiry, attempts, private storage key). Never returned to clients.
     liveness_challenge: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Server-only uploaded ID document image keys per side (DEC-017). Never returned to clients.
+    document_media: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Server-only embedding captured at approval, persisted as a template on dossier submission.
+    enrollment_embedding: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
     dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payment_consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_consumed_by_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

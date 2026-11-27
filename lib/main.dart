@@ -21,8 +21,13 @@ import 'dart:async';
 
 import 'core/camera/release_capture.dart';
 import 'app/motion.dart';
-import 'app/app.dart' as service;
+import 'core/bank/api_bank_backend.dart';
+import 'core/bank/bank_backend.dart';
+import 'core/bank/challenge_directions.dart';
+import 'core/bank/demo_bank_backend.dart';
 import 'core/config/app_config.dart';
+import 'core/network/api_exception.dart';
+import 'features/liveness/challenge_recorder.dart';
 
 part 'onboarding.dart';
 part 'banking.dart';
@@ -30,6 +35,7 @@ part 'verification.dart';
 part 'payments.dart';
 part 'preview.dart';
 part 'capture.dart';
+part 'connected.dart';
 
 const navy = Color(0xff063b70);
 const ink = Color(0xff122b3f);
@@ -45,15 +51,27 @@ void main() {
       'Flaticon Uicons',
     ], await rootBundle.loadString('assets/icons/FLATICON-LICENSE.txt'));
   });
+  // Same designed screens in both modes: with API_BASE_URL they run against
+  // the FastAPI backend, otherwise as the local design preview.
   runApp(
-    AppConfig.apiBaseUrl.isEmpty
-        ? const BeaApp()
-        : const service.ConnectedBank(),
+    BeaApp(
+      backend: AppConfig.apiBaseUrl.isEmpty
+          ? DemoBankBackend()
+          : ApiBankBackend(),
+    ),
   );
 }
 
 class BeaApp extends StatefulWidget {
-  const BeaApp({super.key});
+  const BeaApp({
+    super.key,
+    this.backend,
+    this.capture = const CaptureDevices(),
+  });
+
+  /// Defaults to [DemoBankBackend] (design preview).
+  final BankBackend? backend;
+  final CaptureDevices capture;
 
   @override
   State<BeaApp> createState() => _BeaAppState();
@@ -61,8 +79,26 @@ class BeaApp extends StatefulWidget {
 
 class _BeaAppState extends State<BeaApp> {
   final wallet = _DemoWallet();
+  late final BankBackend bank = widget.backend ?? DemoBankBackend();
+  late final _Live? live = bank.isLive ? _Live(bank, widget.capture) : null;
+
+  @override
+  void initState() {
+    super.initState();
+    bank.onSessionExpired = () {
+      live?.clear();
+      live?.sessionExpired = true;
+      navigator.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const SignIn()),
+        (_) => false,
+      );
+    };
+  }
+
   @override
   void dispose() {
+    bank.onSessionExpired = null;
+    live?.dispose();
     wallet.dispose();
     super.dispose();
   }
@@ -71,10 +107,19 @@ class _BeaAppState extends State<BeaApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     navigatorKey: navigator,
-    builder: (context, child) => _DemoWalletScope(
-      wallet: wallet,
-      child: DemoPreview(navigator: navigator, child: child!),
-    ),
+    builder: (context, child) {
+      final app = _DemoWalletScope(
+        wallet: wallet,
+        child: DemoPreview(
+          navigator: navigator,
+          // Demo scenario switches are design-review tooling only.
+          showControls: live == null,
+          child: child!,
+        ),
+      );
+      final connected = live;
+      return connected == null ? app : _LiveScope(live: connected, child: app);
+    },
     title: 'BEA Mobile',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(

@@ -517,6 +517,65 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 ## 7. Planned / Not Yet Implemented Endpoints
 The following endpoints from the initial project plan are **NOT implemented** and must not be called by Flutter:
 - `POST /api/v1/auth/login` (biometric login) & `POST /api/v1/auth/login-pin`
-- `POST /api/v1/biometric/verify` (post-enrollment verification)
+- `POST /api/v1/biometric/verify` (replaced by the payment step-up flow in Section 8)
 - `GET /api/v1/audit/events` (audit log viewer)
-- Binary upload of ID document images (documents are still server-allowlisted fixtures). Liveness video upload is implemented (Section 2.6b).
+- Real registration / PIN / biometric login: sign-in is still `dev-login` only.
+
+---
+
+## 8. Design-Connected Flow Endpoints (DEC-017)
+
+These endpoints let the designed Flutter screens run against the real backend: real ID document photos, biometric enrollment at account opening, and a fresh biometric step-up for every payment. All of them require `Authorization: Bearer <token>` and use the error format in Section 1.3. All biometric decisions stay on the server.
+
+### 8.1 Upload ID Document Image
+- **Method & Path**: `PUT /api/v1/kyc/sessions/{session_id}/documents/{side}?document_type=<national_id|passport>`
+  - `side`: `front` or `back` (`back` is rejected for `passport`)
+- **Request Headers**: `Content-Type: image/jpeg | image/png`
+- **Request Body**: the raw image bytes (not multipart, not JSON). Max `BEA_MAX_DOCUMENT_IMAGE_BYTES` (default 8 MB).
+- **Response Schema**: `KYCSessionResponse`
+- **Business Rules**:
+  - Only permitted when `state == "CREATED"`. Ownership is checked before any bytes are stored.
+  - The image header must declare 200–8000 px per side and at most 16 megapixels (checked before decoding). Re-uploading a side replaces it.
+  - All sides must share one `document_type`; a different type for the second side gives `409 DOCUMENT_TYPE_MISMATCH`.
+  - When all required sides are present (`national_id`: front + back; `passport`: front), the session moves to `DOCUMENTS_SUBMITTED` with `document_metadata = {document_type, document_country: "DZ", source: "upload", sides_received, recorded_at}`. Storage paths are never returned.
+  - The front image is the ID portrait used for face matching. Images are deleted when the session reaches a final state (approved, rejected, manual review) or expires.
+- **Errors**: `401`, `403`, `404`, `409` (`INVALID_STATE_TRANSITION`, `DOCUMENT_TYPE_MISMATCH`), `410`, `413` (`MEDIA_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `422` (`EMPTY_MEDIA`, `MEDIA_SIGNATURE_MISMATCH`, `INVALID_IMAGE`, `DOCUMENT_SIDE_NOT_ALLOWED`, invalid `document_type`/`side`)
+- `permitted_next_actions` in `CREATED`: `["submit_documents", "upload_document_image"]`.
+- The liveness challenge flow (Sections 2.6a, 2.6b, 2.7) then works with uploaded documents **without** `BEA_BIOMETRIC_FIXTURES_ENABLED`.
+
+### 8.2 Biometric Enrollment on Dossier Submission
+- `POST /api/v1/kyc/sessions/{session_id}/submit` is unchanged, except that the response gains `biometric_enrolled: bool`.
+- When the session was approved through the active challenge, the server stores the user's face template (SFace embedding of the frontal video frame, never returned) in `biometric_templates`. A newer enrollment replaces the older one.
+- `GET /api/v1/biometric/enrollment` → `{"enrolled": bool, "enrolled_at": datetime | null, "model": "sface_2021dec" | null}`.
+
+### 8.3 Create Payment Step-Up Verification
+- **Method & Path**: `POST /api/v1/payments/verifications`
+- **Request Schema (`PaymentVerificationCreateRequest`, `additionalProperties: false`)**: `amount`, `currency`, `recipient_reference` (same rules as `PaymentAuthorizeRequest`)
+- **Response Schema (`PaymentVerificationChallengeResponse`)**: `verification_id` (`pver_` + 32 hex), `steps` (same semantics as Section 2.6a), `issued_at`, `expires_at` (default +120 s), `amount`, `currency`, `recipient_reference`, `max_video_bytes`, `accepted_content_types`, `liveness_method: "ACTIVE_CHALLENGE"`, `limitations`
+- **Success Status**: `201 Created`
+- **Errors**: `401`, `409` (`BIOMETRIC_NOT_ENROLLED`), `422` (validation, `UNSUPPORTED_CURRENCY`)
+
+### 8.4 Upload Payment Step-Up Video (verifies synchronously)
+- **Method & Path**: `PUT /api/v1/payments/verifications/{verification_id}/video`
+- **Request Headers / Body**: as Section 2.6b (raw video bytes; `video/mp4 | video/quicktime | video/webm | video/x-msvideo`)
+- **Response Schema (`PaymentVerificationResultResponse`)**: `verification_id`, `status` (`APPROVED | REJECTED | RETRY`), `reason`, `temporal_liveness` (`ComponentCheckResult`, `method: "ACTIVE_CHALLENGE"`), `identity_match` (`{status: PASS | FAIL | NOT_MEASURABLE, detail}`, **no score**), `passive_anti_spoofing` (always `UNAVAILABLE`), `executed_at`, `valid_until` (`null` unless `APPROVED`)
+- **Business Rules**:
+  - The challenge is evaluated, then a frontal frame is matched against the enrolled template with `BEA_IDENTITY_MATCH_THRESHOLD` (uncalibrated vendor default).
+  - `RETRY` = the video was unusable (too short, poor quality, decode error); create a new verification.
+  - One video per verification. The video is deleted after evaluation.
+  - `APPROVED` only under `BEA_LIVENESS_POLICY=active_challenge`. Under `strict_pad`, the result is `REJECTED` with `PAD_REQUIRED`.
+- **Errors**: `401`, `403`, `404`, `409` (`VERIFICATION_ALREADY_USED`, `VERIFICATION_EXPIRED`, `BIOMETRIC_NOT_ENROLLED`), `413`, `415`, `422`
+
+### 8.5 Authorize Payment with a Step-Up Verification
+- `POST /api/v1/payments/authorize` (Section 2.10) takes a `pver_…` id in `verification_session_id`. **A step-up is required for every payment**: a KYC session id is rejected with `409 STEP_UP_REQUIRED` unless `BEA_ALLOW_KYC_SESSION_PAYMENTS=true` (legacy DEC-014 path, off by default).
+- **Rules for `pver_` ids**:
+  - The verification must belong to the payer, have `status == APPROVED`, and be unused.
+  - `executed_at` must be within `BEA_PAYMENT_VERIFICATION_MAX_AGE_MINUTES`.
+  - `amount`, `currency` and `recipient_reference` must equal the verified ones (`409 VERIFICATION_PAYMENT_MISMATCH`).
+  - Consumption and debit are atomic, as for KYC sessions.
+- `BEA_LIVENESS_POLICY` is re-checked at authorisation: an approved step-up is refused (`409 BIOMETRIC_VERIFICATION_INSUFFICIENT`) after switching to `strict_pad`.
+- Additional errors: `409` (`STEP_UP_REQUIRED`, `VERIFICATION_NOT_APPROVED`, `VERIFICATION_PAYMENT_MISMATCH`, `VERIFICATION_SESSION_ALREADY_CONSUMED`, `VERIFICATION_EXPIRED_STALE`, `BIOMETRIC_VERIFICATION_INSUFFICIENT`, `INSUFFICIENT_BALANCE`, `WALLET_INACTIVE`). Amounts above 1,000,000,000 are rejected with `422`.
+
+### 8.6 Payment History
+- **Method & Path**: `GET /api/v1/payments?limit=<1..100, default 50>`
+- **Response Schema (`PaymentHistoryResponse`)**: `{"items": [{"payment_id", "amount", "currency", "recipient_reference", "status", "failure_reason", "created_at", "authorized_at"}]}`, newest first. Only the caller's own payments are listed.

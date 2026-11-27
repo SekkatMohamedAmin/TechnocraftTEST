@@ -31,8 +31,13 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("PUT", "/api/v1/kyc/sessions/{session_id}/liveness/video"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/biometric/verify"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/submit"),
+        ("PUT", "/api/v1/kyc/sessions/{session_id}/documents/{side}"),
         ("GET", "/api/v1/wallet"),
+        ("GET", "/api/v1/payments"),
         ("POST", "/api/v1/payments/authorize"),
+        ("POST", "/api/v1/payments/verifications"),
+        ("PUT", "/api/v1/payments/verifications/{verification_id}/video"),
+        ("GET", "/api/v1/biometric/enrollment"),
     }
     assert actual_routes == expected_routes
 

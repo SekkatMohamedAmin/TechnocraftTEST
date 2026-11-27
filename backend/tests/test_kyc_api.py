@@ -44,7 +44,7 @@ def test_session_creation_and_retrieval(client, auth_headers_a) -> None:
     # Ownership is always derived from authenticated user, never applicant_ref
     assert data["owner_user_id"] == "user_a"
     assert data["applicant_ref"] == "user_b"
-    assert data["permitted_next_actions"] == ["submit_documents"]
+    assert data["permitted_next_actions"] == ["submit_documents", "upload_document_image"]
 
     get_res = client.get(f"/api/v1/kyc/sessions/{data['session_id']}", headers=auth_headers_a)
     assert get_res.status_code == 200

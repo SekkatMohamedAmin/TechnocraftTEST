@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Optional, Protocol
 
 from app.core.config import Settings, settings as default_settings
 from app.models.kyc_session import KYCSession, KYCState
+from app.models.payment_verification import PaymentVerification
 
 
 @dataclass(frozen=True)
@@ -156,3 +158,44 @@ class DefaultPaymentAuthorizationPolicy:
             http_status=409,
             audit_event_type="PAYMENT_BIOMETRIC_BLOCKED",
         )
+
+
+def evaluate_step_up(
+    actor_user_id: str,
+    verification: Optional[PaymentVerification],
+    amount: Decimal,
+    currency: str,
+    recipient_reference: str,
+    cfg: Settings = default_settings,
+) -> PolicyDecision:
+    """Authorise a payment from a payment step-up verification (DEC-017).
+
+    The verification must belong to the payer, be APPROVED and unused, be fresh, and match the
+    exact payment intent it was issued for. Only meaningful under `liveness_policy="active_challenge"`:
+    under `strict_pad` no step-up can reach APPROVED.
+    """
+    if verification is None:
+        return PolicyDecision(False, "VERIFICATION_SESSION_NOT_FOUND", 404, "PAYMENT_INVALID_VERIFICATION")
+    if verification.owner_user_id != actor_user_id:
+        return PolicyDecision(
+            False, "VERIFICATION_OWNERSHIP_VIOLATION", 403, "PAYMENT_VERIFICATION_OWNERSHIP_VIOLATION"
+        )
+    if verification.consumed_at is not None:
+        return PolicyDecision(
+            False, "VERIFICATION_SESSION_ALREADY_CONSUMED", 409, "PAYMENT_VERIFICATION_REPLAY_BLOCKED"
+        )
+    if verification.status != "APPROVED" or verification.executed_at is None:
+        return PolicyDecision(False, "VERIFICATION_NOT_APPROVED", 409, "PAYMENT_BIOMETRIC_BLOCKED")
+    if cfg.liveness_policy != "active_challenge":
+        return PolicyDecision(False, "BIOMETRIC_VERIFICATION_INSUFFICIENT", 409, "PAYMENT_BIOMETRIC_BLOCKED")
+    if datetime.now(timezone.utc) - _ensure_utc(verification.executed_at) > timedelta(
+        minutes=cfg.payment_verification_max_age_minutes
+    ):
+        return PolicyDecision(False, "VERIFICATION_EXPIRED_STALE", 409, "PAYMENT_EXPIRED_VERIFICATION")
+    if (
+        verification.amount.quantize(Decimal("0.01")) != amount.quantize(Decimal("0.01"))
+        or verification.currency != currency
+        or verification.recipient_reference != recipient_reference
+    ):
+        return PolicyDecision(False, "VERIFICATION_PAYMENT_MISMATCH", 409, "PAYMENT_VERIFICATION_MISMATCH")
+    return PolicyDecision(True, "PAYMENT_AUTHORIZED", 200, "PAYMENT_AUTHORIZATION_SUCCEEDED")

@@ -152,3 +152,27 @@
 - Created `integrate/front-backend` from `feature/backend-ai` and merged `origin/front` (`be88c31`). Conflicts were only in `.gitignore` (theirs had dropped every Python/model/`.env` rule; combined) and `README.md` (combined).
 - Checked the app's API usage against the contract: dev-login, KYC (`/documents`, legacy `/captures`, `/biometric/verify`, `/submit`), `/wallet` and `/payments/authorize` all match; the new actions and the `VERIFYING` state are tolerated. The app does not yet use the active challenge (`KI-21`). Flagged `assets/face.jpg` provenance (`KI-20`).
 - Updated Flutter path references (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, project memory). Suites on the merged tree: AI 86 passed, backend 51 passed. Flutter was not built (no SDK).
+
+## 2026-11-27 — DEC-017 Design-Connected Flow (designed Flutter screens ↔ real FastAPI)
+- User decisions: Android + iOS targets, build payment step-up, add ID document upload, edit on `integrate/front-backend`.
+- Backend (lead):
+  - `PUT /kyc/sessions/{id}/documents/{side}` (raw JPEG/PNG, signature + header dimension and 16 MP check, private storage, purged at final states/expiry).
+  - Enrollment of the challenge-frame SFace embedding into `biometric_templates` on `/submit`, and `GET /biometric/enrollment`.
+  - Payment step-up: `POST /payments/verifications` and `PUT .../video`, with authorize via `pver_` ids bound to the exact intent.
+  - `GET /payments` history. The legacy KYC-session payment path is off by default (`BEA_ALLOW_KYC_SESSION_PAYMENTS`).
+  - Alembic `0006`, contract §8, DEC-017.
+- Independent security review: no CRITICAL. Fixed:
+  - H1: the legacy KYC-session path bypassed step-up.
+  - M1/M2: media purge used the wrong storage root on expiry, and documents were kept on MANUAL_REVIEW.
+  - M3: PNG decompression bomb (16 MP cap).
+  - L1: verification stuck in VERIFYING; L2: liveness policy re-checked at authorize; L3: embedding cleared on expiry; L4: amount upper bound.
+  - All have regression tests. M4, L5–L8 recorded as KI-22/23.
+- Mobile (subagent):
+  - `BeaApp` (the design) now runs against the API when `API_BASE_URL` is set, through a `BankBackend` seam (`lib/core/bank/`) and `lib/connected.dart`.
+  - Dev sign-in is labelled; document photos are uploaded; a head-turn challenge is recorded in-app (`camera` package, audio off) for KYC and for every payment; dashboard and history come from the server.
+- Verified this session:
+  - Backend 82 passed, AI 86 passed.
+  - `flutter analyze`: clean. `flutter test`: 39 passed, 1 upstream failure (KI-25). `flutter build web`: OK.
+  - Live HTTP smoke against the dev server: upload → challenge → static video rejected by the real models; step-up blocked when not enrolled; legacy session payment → `STEP_UP_REQUIRED`; no media left on disk.
+  - In the browser: the designed app signs in, shows the server balance and history, and the payment shows "Biométrie non enrôlée".
+  - Not verified: camera recording on Android/iOS (KI-24).

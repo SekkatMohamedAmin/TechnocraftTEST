@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import dataclass
 import time
 import uuid
 from datetime import datetime, timezone
@@ -24,8 +25,9 @@ from typing import Any, Optional, Protocol, Sequence
 
 import numpy as np
 
-from ai.detection.face_detector import FaceDetector
+from ai.detection.face_detector import FaceDetector, load_image
 from ai.liveness.active_challenge import ActiveChallengeResult, evaluate_active_challenge
+from ai.matching.similarity import compare_embeddings
 from ai.pipeline.match_experiment import match_image_pair
 from ai.quality.quality_assessor import QualityAssessor
 from ai.recognition.face_recognizer import FaceRecognizer
@@ -154,10 +156,16 @@ class RealAIVerificationAdapter:
         temporal: ComponentCheckResult,
         t_start: float,
         selfie_label: str,
-    ) -> tuple[Optional[VerificationOutcomeResponse], Optional[ComponentCheckResult], Optional[ComponentCheckResult], Optional[float]]:
+    ) -> tuple[
+        Optional[VerificationOutcomeResponse],
+        Optional[ComponentCheckResult],
+        Optional[ComponentCheckResult],
+        Optional[float],
+        Optional[np.ndarray],
+    ]:
         """Shared detection -> quality -> embedding -> cosine step.
 
-        Returns (early_outcome, detection_component, quality_component, cosine). When
+        Returns (early_outcome, detection_component, quality_component, cosine, selfie_embedding). When
         `early_outcome` is not None the pipeline stopped and that outcome must be returned.
         Must be called with `self._lock` held and models loaded.
         """
@@ -193,7 +201,7 @@ class RealAIVerificationAdapter:
                 status="FAIL", measurable=True, score=None, detail=pair_res.error or "Face detection failed."
             )
             skipped = _not_measurable("Skipped due to detection failure.")
-            return outcome("INSUFFICIENT_EVIDENCE", det_fail, skipped, skipped, "DETECTION_FAILED"), None, None, None
+            return outcome("INSUFFICIENT_EVIDENCE", det_fail, skipped, skipped, "DETECTION_FAILED"), None, None, None, None
 
         det_ok = ComponentCheckResult(
             status="PASS",
@@ -229,6 +237,7 @@ class RealAIVerificationAdapter:
                 None,
                 None,
                 None,
+                None,
             )
 
         qual_status = "WARNING" if ((qa and qa.decision == "REVIEW") or (qb and qb.decision == "REVIEW")) else "PASS"
@@ -243,9 +252,14 @@ class RealAIVerificationAdapter:
             ident_fail = ComponentCheckResult(
                 status="FAIL", measurable=False, score=None, detail=pair_res.error or "Recognition/matching error."
             )
-            return outcome("PROCESSING_ERROR", det_ok, qual_comp, ident_fail, pair_res.status), None, None, None
+            return outcome("PROCESSING_ERROR", det_ok, qual_comp, ident_fail, pair_res.status), None, None, None, None
 
-        return None, det_ok, qual_comp, round(float(pair_res.cosine_similarity), 4)
+        selfie_embedding = (
+            pair_res.embedding_b.embedding
+            if pair_res.embedding_b is not None and pair_res.embedding_b.embedding is not None
+            else None
+        )
+        return None, det_ok, qual_comp, round(float(pair_res.cosine_similarity), 4), selfie_embedding
 
     def _load_document_image(self, document_metadata: dict[str, Any]) -> np.ndarray:
         return self.fixture_registry.load_fixture_image(str(document_metadata.get("front_fixture_ref", "")))
@@ -284,7 +298,7 @@ class RealAIVerificationAdapter:
         try:
             with self._lock:
                 self._ensure_models_loaded()
-                early, det_ok, qual_comp, sim_score = self._match_pair(
+                early, det_ok, qual_comp, sim_score, _ = self._match_pair(
                     img_doc, img_selfie, passive, temporal, t_start, "selfie fixture"
                 )
         except Exception as exc:
@@ -353,16 +367,30 @@ class RealAIVerificationAdapter:
         document_metadata: dict[str, Any],
         video_path: Path,
         expected_sequence: Sequence[str],
+        document_path: Optional[Path] = None,
     ) -> VerificationOutcomeResponse:
-        """Evaluate the challenge video, then match the ID portrait to a frontal frame from that video."""
+        """Evaluate the challenge video, then match the ID portrait to a frontal frame from that video.
+
+        `document_path` is the privately stored uploaded ID front image (DEC-017). Without it the
+        ID portrait falls back to the allowlisted fixture named in `document_metadata`.
+        """
         t_start = time.perf_counter()
         passive = self._passive_unavailable()
 
         def elapsed() -> float:
             return (time.perf_counter() - t_start) * 1000.0
 
-        if not self.fixtures_enabled:
-            # The ID document image is still a server-allowlisted fixture (document upload not yet implemented).
+        if document_path is not None:
+            img_doc, load_err = load_image(document_path)
+            if img_doc is None:
+                logger.warning("Uploaded document image unusable for session %s", session_id)
+                return self._error_response(
+                    "INSUFFICIENT_EVIDENCE",
+                    "DOCUMENT_IMAGE_UNREADABLE",
+                    "The uploaded ID document image could not be decoded.",
+                    latency_ms=elapsed(),
+                )
+        elif not self.fixtures_enabled:
             logger.warning("Rejected active-challenge verification while fixtures are disabled (session %s)", session_id)
             return self._error_response(
                 "PROCESSING_ERROR",
@@ -370,12 +398,12 @@ class RealAIVerificationAdapter:
                 "ID document fixtures are disabled in this environment.",
                 latency_ms=elapsed(),
             )
-
-        try:
-            img_doc = self._load_document_image(document_metadata)
-        except FixtureError as exc:
-            logger.warning("Document fixture validation failed for session %s: %s", session_id, exc.code)
-            return self._error_response("INSUFFICIENT_EVIDENCE", exc.code, exc.message, latency_ms=elapsed())
+        else:
+            try:
+                img_doc = self._load_document_image(document_metadata)
+            except FixtureError as exc:
+                logger.warning("Document fixture validation failed for session %s: %s", session_id, exc.code)
+                return self._error_response("INSUFFICIENT_EVIDENCE", exc.code, exc.message, latency_ms=elapsed())
 
         try:
             with self._lock:
@@ -393,8 +421,9 @@ class RealAIVerificationAdapter:
                     early: Optional[VerificationOutcomeResponse] = None
                     det_ok = qual_comp = None
                     sim_score: Optional[float] = None
+                    selfie_embedding: Optional[np.ndarray] = None
                 else:
-                    early, det_ok, qual_comp, sim_score = self._match_pair(
+                    early, det_ok, qual_comp, sim_score, selfie_embedding = self._match_pair(
                         img_doc, challenge.reference_frame, passive, temporal, t_start, "challenge video frame"
                     )
         except Exception as exc:
@@ -447,7 +476,7 @@ class RealAIVerificationAdapter:
         else:
             status, reason = "APPROVED", "APPROVED_ACTIVE_CHALLENGE_POLICY"
 
-        return VerificationOutcomeResponse(
+        outcome = VerificationOutcomeResponse(
             verification_id=_new_verification_id(),
             overall_status=status,  # type: ignore[arg-type]
             face_detection=det_ok,
@@ -459,3 +488,82 @@ class RealAIVerificationAdapter:
             ai_latency_ms=round(elapsed(), 2),
             executed_at=datetime.now(timezone.utc),
         )
+        if status == "APPROVED" and selfie_embedding is not None:
+            # Server-only: never serialised (private attribute); persisted as a template on dossier submit.
+            outcome.enrollment_embedding = np.asarray(selfie_embedding, dtype=np.float32).reshape(-1).tobytes()
+        return outcome
+
+    def verify_step_up(
+        self,
+        verification_id: str,
+        video_path: Path,
+        expected_sequence: Sequence[str],
+        template_embedding: np.ndarray,
+    ) -> "StepUpOutcome":
+        """Payment step-up (DEC-017): active challenge + frontal frame vs enrolled template."""
+        t_start = time.perf_counter()
+        now = lambda: datetime.now(timezone.utc)  # noqa: E731
+        try:
+            with self._lock:
+                self._ensure_models_loaded()
+                assert self._detector is not None and self._recognizer is not None
+                challenge = evaluate_active_challenge(
+                    video_path,
+                    expected_sequence,
+                    detector=self._detector,
+                    recognizer=self._recognizer,
+                    quality_assessor=self._quality_assessor,
+                )
+                temporal = self._challenge_component(challenge)
+                live_embedding: Optional[np.ndarray] = None
+                if challenge.status == "PASS" and challenge.reference_frame is not None:
+                    det = self._detector.detect(
+                        challenge.reference_frame, target_size=(640, 640), resize_mode="aspect_dynamic"
+                    )
+                    if det.status == "OK" and det.selected_face is not None:
+                        emb = self._recognizer.extract_embedding(challenge.reference_frame, det.selected_face.raw_row)
+                        if emb.status == "OK" and emb.embedding is not None:
+                            live_embedding = emb.embedding
+        except Exception:
+            logger.exception("Step-up verification error for %s", verification_id)
+            return StepUpOutcome(
+                status="RETRY",
+                reason="AI_PROCESSING_ERROR",
+                temporal_liveness=_not_measurable("Video could not be processed."),
+                identity_match=_not_measurable("Skipped: processing error."),
+                executed_at=now(),
+                latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
+            )
+
+        latency = round((time.perf_counter() - t_start) * 1000.0, 2)
+        if challenge.status == "FAIL":
+            return StepUpOutcome("REJECTED", "LIVENESS_CHALLENGE_FAILED", temporal, _not_measurable("Skipped: liveness challenge failed."), now(), latency)
+        if challenge.status != "PASS" or live_embedding is None:
+            return StepUpOutcome("RETRY", "LIVENESS_EVIDENCE_INSUFFICIENT", temporal, _not_measurable("Skipped: insufficient evidence."), now(), latency)
+
+        sim = compare_embeddings(np.asarray(template_embedding, dtype=np.float32), live_embedding)
+        if sim.status != "OK" or sim.cosine_similarity is None:
+            return StepUpOutcome("RETRY", "MATCHING_FAILED", temporal, _not_measurable("Template comparison failed."), now(), latency)
+        threshold = self.cfg.identity_match_threshold
+        identity_pass = float(sim.cosine_similarity) >= threshold
+        identity = ComponentCheckResult(
+            status="PASS" if identity_pass else "FAIL",
+            measurable=True,
+            score=None,  # scores are not exposed to clients
+            detail="Live face compared with the enrolled template (uncalibrated vendor-default threshold).",
+        )
+        if self.cfg.liveness_policy != "active_challenge":
+            return StepUpOutcome("REJECTED", "PAD_REQUIRED", temporal, identity, now(), latency)
+        if not identity_pass:
+            return StepUpOutcome("REJECTED", "IDENTITY_MISMATCH", temporal, identity, now(), latency)
+        return StepUpOutcome("APPROVED", "STEP_UP_APPROVED_ACTIVE_CHALLENGE_POLICY", temporal, identity, now(), latency)
+
+
+@dataclass(frozen=True)
+class StepUpOutcome:
+    status: str  # "APPROVED" | "REJECTED" | "RETRY"
+    reason: str
+    temporal_liveness: ComponentCheckResult
+    identity_match: ComponentCheckResult
+    executed_at: datetime
+    latency_ms: float

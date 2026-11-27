@@ -37,6 +37,7 @@ def test_settings() -> Settings:
         dev_auth_enabled=True,
         biometric_fixtures_enabled=True,
         jwt_secret_key="test-only-ephemeral-signing-key-32bytes!",
+        allow_kyc_session_payments=True,  # these suites exercise the legacy DEC-014 path
     )
 
 

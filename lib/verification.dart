@@ -297,9 +297,26 @@ class DocumentCapture extends StatelessWidget {
 }
 
 class BiometricVerification extends StatelessWidget {
-  const BiometricVerification({super.key});
+  const BiometricVerification({
+    super.key,
+    this.kycSessionId,
+    this.personalInformation = const {},
+  });
+
+  /// Connected mode only: the KYC session holding the uploaded documents.
+  final String? kycSessionId;
+  final Map<String, String> personalInformation;
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => _Live.of(context) != null
+      // Connected: server head-turn challenge instead of the local selfie.
+      ? _ConnectedBiometric(
+          sessionId: kycSessionId,
+          personalInformation: personalInformation,
+        )
+      : selfie(context);
+
+  Widget selfie(BuildContext context) => Scaffold(
     backgroundColor: paper,
     appBar: AppBar(
       centerTitle: true,
@@ -346,11 +363,11 @@ class BiometricVerification extends StatelessWidget {
             icon: assetIcon('camera', color: Colors.white),
             label: const Text('Ouvrir la caméra avant'),
             onPressed: () async {
-              final accepted = await open<bool>(
+              final accepted = await open<Uint8List>(
                 context,
                 const _PhotoCapture(title: 'Selfie', selfie: true),
               );
-              if (!context.mounted || accepted != true) return;
+              if (!context.mounted || accepted == null) return;
               if (_DemoCases.enabled(context, DemoCase.biometric)) {
                 await info(
                   context,
@@ -427,7 +444,11 @@ class _FacePromptState extends State<_FacePrompt> {
 }
 
 class AccountReady extends StatelessWidget {
-  const AccountReady({super.key});
+  const AccountReady({super.key, this.dossierId, this.enrolled = false});
+
+  /// Set in connected mode with the server's `dossier_id`.
+  final String? dossierId;
+  final bool enrolled;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -460,8 +481,12 @@ class AccountReady extends StatelessWidget {
                   const SizedBox(height: 22),
                   Center(child: heading('Votre compte est prêt', size: 28)),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.',
+                  Text(
+                    dossierId == null
+                        ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
+                        : enrolled
+                        ? 'Dossier $dossierId soumis. Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
+                        : 'Dossier $dossierId soumis. Le serveur n’a pas confirmé l’enrôlement biométrique.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: muted, fontSize: 14, height: 1.625),
                   ),
@@ -478,10 +503,14 @@ class AccountReady extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        heading('Ahmed Benali', size: 18),
-                        const SizedBox(height: 8),
-                        caption('RIB 002 00012 0001234567 89'),
-                        caption('Agence Alger — Didouche Mourad'),
+                        if (dossierId != null)
+                          caption('Portefeuille simulé · serveur de développement')
+                        else ...[
+                          heading('Ahmed Benali', size: 18),
+                          const SizedBox(height: 8),
+                          caption('RIB 002 00012 0001234567 89'),
+                          caption('Agence Alger — Didouche Mourad'),
+                        ],
                       ],
                     ),
                   ),
@@ -496,7 +525,9 @@ class AccountReady extends StatelessWidget {
                       children: [
                         for (final step in [
                           'Informations personnelles',
-                          'Numéro de mobile',
+                          dossierId == null
+                              ? 'Numéro de mobile'
+                              : 'Numéro de mobile (code simulé)',
                           'Pièce d’identité',
                           'Biométrie & vivacité',
                         ])

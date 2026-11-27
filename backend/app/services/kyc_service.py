@@ -15,9 +15,11 @@ from app.core.errors import (
     ForbiddenError,
     InvalidTransitionError,
     LivenessChallengeError,
+    MediaValidationError,
     SessionExpiredError,
     SessionNotFoundError,
 )
+from app.models.biometric_template import BiometricTemplate
 from app.models.kyc_session import KYCSession, KYCState
 from app.schemas.kyc import (
     CreateSessionRequest,
@@ -38,9 +40,14 @@ from app.services.media_storage import (
 )
 
 ACTIVE_CHALLENGE_CAPTURE_MODE = "active_challenge_video"
+BIOMETRIC_TEMPLATE_MODEL = "sface_2021dec"
+DOCUMENT_REQUIRED_SIDES: dict[str, tuple[str, ...]] = {
+    "national_id": ("front", "back"),
+    "passport": ("front",),
+}
 
 PERMITTED_ACTIONS: dict[str, list[str]] = {
-    KYCState.CREATED.value: ["submit_documents"],
+    KYCState.CREATED.value: ["submit_documents", "upload_document_image"],
     KYCState.DOCUMENTS_SUBMITTED.value: ["submit_captures", "issue_liveness_challenge", "upload_liveness_video"],
     KYCState.BIOMETRIC_PENDING.value: ["verify_biometrics"],
     KYCState.VERIFYING.value: [],
@@ -86,6 +93,17 @@ def _purge_liveness_media(session: KYCSession, cfg: Settings) -> None:
     session.liveness_challenge = {**ch, "storage_key": None, "media_purged_at": _utcnow().isoformat()}
 
 
+def _purge_document_media(session: KYCSession, cfg: Settings) -> None:
+    """Delete uploaded ID document images (privacy: no raw media retention after a final decision)."""
+    media = session.document_media
+    if not isinstance(media, dict) or not media.get("sides"):
+        return
+    for key in dict(media.get("sides") or {}).values():
+        if key:
+            delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(key)))
+    session.document_media = {**media, "sides": {}, "media_purged_at": _utcnow().isoformat()}
+
+
 def _get_owned_session(
     db: Session,
     session_id: str,
@@ -117,6 +135,8 @@ def _get_owned_session(
         prev = session.state
         session.state = KYCState.EXPIRED.value
         _purge_liveness_media(session, cfg)
+        _purge_document_media(session, cfg)
+        session.enrollment_embedding = None
         record_audit_event(db, session.id, "SESSION_EXPIRED", from_state=prev, to_state=session.state)
         db.commit()
         db.refresh(session)
@@ -157,8 +177,10 @@ def create_session(
     return _to_response(session)
 
 
-def get_session(db: Session, session_id: str, actor_user_id: str) -> KYCSessionResponse:
-    session = _get_owned_session(db, session_id, actor_user_id, raise_on_expired=False)
+def get_session(
+    db: Session, session_id: str, actor_user_id: str, cfg: Settings = default_settings
+) -> KYCSessionResponse:
+    session = _get_owned_session(db, session_id, actor_user_id, raise_on_expired=False, cfg=cfg)
     return _to_response(session)
 
 
@@ -167,8 +189,9 @@ def submit_documents(
     session_id: str,
     actor_user_id: str,
     payload: SubmitDocumentsRequest,
+    cfg: Settings = default_settings,
 ) -> KYCSessionResponse:
-    session = _get_owned_session(db, session_id, actor_user_id)
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     if session.state != KYCState.CREATED.value:
         record_audit_event(
             db,
@@ -207,8 +230,9 @@ def submit_captures(
     session_id: str,
     actor_user_id: str,
     payload: SubmitCapturesRequest,
+    cfg: Settings = default_settings,
 ) -> KYCSessionResponse:
-    session = _get_owned_session(db, session_id, actor_user_id)
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     if session.state != KYCState.DOCUMENTS_SUBMITTED.value:
         record_audit_event(
             db,
@@ -303,6 +327,8 @@ def verify_biometrics(
             session.state = KYCState.DOCUMENTS_SUBMITTED.value
         else:
             session.state = KYCState.MANUAL_REVIEW.value
+        if session.state == KYCState.MANUAL_REVIEW.value:
+            _purge_document_media(session, cfg)
         record_audit_event(
             db,
             session.id,
@@ -331,6 +357,10 @@ def verify_biometrics(
 
     session.verification_result = outcome.model_dump(mode="json")
     session.state = next_state
+    if next_state == KYCState.BIOMETRIC_APPROVED.value and outcome.enrollment_embedding:
+        session.enrollment_embedding = outcome.enrollment_embedding
+    if next_state != KYCState.DOCUMENTS_SUBMITTED.value:
+        _purge_document_media(session, cfg)
     record_audit_event(
         db,
         session.id,
@@ -354,8 +384,9 @@ def submit_dossier(
     session_id: str,
     actor_user_id: str,
     payload: SubmitDossierRequest,
+    cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
-    session = _get_owned_session(db, session_id, actor_user_id)
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     if session.state != KYCState.BIOMETRIC_APPROVED.value:
         detail = (
             "Session is held in MANUAL_REVIEW and cannot be auto-submitted."
@@ -377,6 +408,37 @@ def submit_dossier(
     dossier_id = f"kyc_dos_{uuid.uuid4().hex[:12]}"
     session.dossier_id = dossier_id
     session.state = KYCState.SUBMITTED.value
+    enrolled = False
+    if session.enrollment_embedding:
+        db.execute(
+            update(BiometricTemplate)
+            .where(BiometricTemplate.owner_user_id == actor_user_id, BiometricTemplate.active.is_(True))
+            .values(active=False, revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        template_id = f"btpl_{uuid.uuid4().hex[:12]}"
+        db.add(
+            BiometricTemplate(
+                id=template_id,
+                owner_user_id=actor_user_id,
+                embedding=session.enrollment_embedding,
+                model=BIOMETRIC_TEMPLATE_MODEL,
+                source_session_id=session.id,
+                active=True,
+                created_at=now,
+            )
+        )
+        session.enrollment_embedding = None
+        enrolled = True
+        record_audit_event(
+            db,
+            session.id,
+            "BIOMETRIC_TEMPLATE_ENROLLED",
+            actor_user_id=actor_user_id,
+            resource_type="biometric_template",
+            resource_id=template_id,
+            details={"model": BIOMETRIC_TEMPLATE_MODEL},
+        )
     record_audit_event(
         db,
         session.id,
@@ -395,6 +457,7 @@ def submit_dossier(
         dossier_id=dossier_id,
         state=session.state,
         submitted_at=now,
+        biometric_enrolled=enrolled,
     )
 
 
@@ -413,12 +476,20 @@ def _run_active_challenge_verification(
             "LIVENESS_VERIFICATION_UNSUPPORTED", "Configured verifier cannot evaluate liveness challenges.", 500
         )
     video_path = resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"]))
+    kwargs: dict = {}
+    if (session.document_metadata or {}).get("source") == "upload":
+        front_key = ((session.document_media or {}).get("sides") or {}).get("front")
+        if not front_key:
+            delete_media(video_path)
+            raise LivenessChallengeError("DOCUMENT_IMAGE_MISSING", "The uploaded ID document image is no longer available.")
+        kwargs["document_path"] = resolve_storage_key(cfg.biometric_storage_dir, str(front_key))
     try:
         outcome: VerificationOutcomeResponse = verify_fn(
             session_id=session.id,
             document_metadata=session.document_metadata or {},
             video_path=video_path,
             expected_sequence=list(ch.get("steps") or []),
+            **kwargs,
         )
     finally:
         delete_media(video_path)
@@ -459,6 +530,7 @@ def issue_liveness_challenge(
     if attempts >= cfg.liveness_max_attempts:
         prev_state = session.state
         session.state = KYCState.MANUAL_REVIEW.value
+        _purge_document_media(session, cfg)
         record_audit_event(
             db,
             session.id,
@@ -622,5 +694,111 @@ def attach_liveness_video(
         },
     )
     db.commit()
+    db.refresh(session)
+    return _to_response(session)
+
+
+def _require_document_uploadable(
+    db: Session,
+    session: KYCSession,
+    side: str,
+    document_type: str,
+    actor_user_id: str,
+) -> None:
+    if session.state != KYCState.CREATED.value:
+        record_audit_event(
+            db,
+            session.id,
+            "TRANSITION_REJECTED",
+            from_state=session.state,
+            details={"action": "upload_document_image", "actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise InvalidTransitionError(session.state, "upload_document_image")
+    if side not in DOCUMENT_REQUIRED_SIDES[document_type]:
+        raise MediaValidationError(
+            "DOCUMENT_SIDE_NOT_ALLOWED", f"Side '{side}' is not used for document type '{document_type}'.", 422
+        )
+    existing_type = (session.document_media or {}).get("document_type")
+    if existing_type and existing_type != document_type:
+        raise LivenessChallengeError(
+            "DOCUMENT_TYPE_MISMATCH", "All document sides must use the same document type."
+        )
+
+
+def check_document_upload_allowed(
+    db: Session,
+    session_id: str,
+    actor_user_id: str,
+    side: str,
+    document_type: str,
+    cfg: Settings = default_settings,
+) -> None:
+    """Pre-flight ownership/state/type check BEFORE any upload bytes are stored."""
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
+    _require_document_uploadable(db, session, side, document_type, actor_user_id)
+
+
+def attach_document_image(
+    db: Session,
+    session_id: str,
+    actor_user_id: str,
+    side: str,
+    document_type: str,
+    media: StoredMedia,
+    cfg: Settings = default_settings,
+) -> KYCSessionResponse:
+    """Bind an uploaded ID image side; move to DOCUMENTS_SUBMITTED once all required sides exist.
+
+    The caller must delete `media` if this raises.
+    """
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
+    _require_document_uploadable(db, session, side, document_type, actor_user_id)
+
+    media_state = dict(session.document_media or {})
+    sides = dict(media_state.get("sides") or {})
+    replaced_key = sides.get(side)
+    sides[side] = media.storage_key
+    now = _utcnow()
+    session.document_media = {**media_state, "document_type": document_type, "sides": sides}
+    required = DOCUMENT_REQUIRED_SIDES[document_type]
+    complete = all(sides.get(s) for s in required)
+    if complete:
+        # Atomic transition guard against a concurrent fixture submission or second completing upload.
+        claimed = db.execute(
+            update(KYCSession)
+            .where(KYCSession.id == session.id, KYCSession.state == KYCState.CREATED.value)
+            .values(state=KYCState.DOCUMENTS_SUBMITTED.value)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        if claimed != 1:
+            db.rollback()
+            raise InvalidTransitionError(KYCState.DOCUMENTS_SUBMITTED.value, "upload_document_image")
+        session.state = KYCState.DOCUMENTS_SUBMITTED.value
+        session.document_metadata = {
+            "document_type": document_type,
+            "document_country": "DZ",
+            "source": "upload",
+            "sides_received": sorted(sides),
+            "recorded_at": now.isoformat(),
+        }
+    record_audit_event(
+        db,
+        session.id,
+        "DOCUMENT_IMAGE_RECEIVED",
+        from_state=KYCState.CREATED.value,
+        to_state=session.state,
+        details={
+            "side": side,
+            "document_type": document_type,
+            "size_bytes": media.size_bytes,
+            "content_type": media.content_type,
+            "replaced": bool(replaced_key),
+            "actor_user_id": actor_user_id,
+        },
+    )
+    db.commit()
+    if replaced_key:
+        delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(replaced_key)))
     db.refresh(session)
     return _to_response(session)
