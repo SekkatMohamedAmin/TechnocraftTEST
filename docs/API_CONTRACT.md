@@ -208,6 +208,41 @@ The backend emits two JSON error shapes depending on the layer:
 
 ---
 
+### 2.6a Issue Active Liveness Challenge (DEC-015)
+- **Method & Path**: `POST /api/v1/kyc/sessions/{session_id}/liveness/challenge`
+- **Authentication**: Bearer JWT required (must be session owner)
+- **Request Body**: None
+- **Response Schema (`LivenessChallengeResponse`)**: `session_id`, `challenge_id` (`lch_` + 32 hex), `steps` (array of `"LEFT" | "RIGHT" | "CENTER"`, length `BEA_LIVENESS_CHALLENGE_LENGTH`, default 5), `issued_at`, `expires_at` (default +120 s), `attempt`, `max_attempts` (default 3), `max_video_bytes` (default 15 MB), `accepted_content_types`, `liveness_method: "ACTIVE_CHALLENGE"`, `limitations`
+- **Success Status**: `201 Created`
+- **Error Status Codes**: `401`, `403`, `404`, `409` (`INVALID_STATE_TRANSITION`, `LIVENESS_ATTEMPTS_EXHAUSTED`), `410`
+- **Business Rules**:
+  - Only permitted when `state == "DOCUMENTS_SUBMITTED"`. Steps are generated server-side with a CSPRNG: no consecutive repeats, first step is never `CENTER`, at least one `LEFT` and one `RIGHT`.
+  - Issuing a new challenge replaces any unanswered one and consumes one attempt. Once `max_attempts` is reached, the next request moves the session to `MANUAL_REVIEW` and returns `409 LIVENESS_ATTEMPTS_EXHAUSTED`.
+  - **Step semantics are in image coordinates of the uploaded, non-mirrored video**: `LEFT` = nose moves toward the image's left edge, `RIGHT` = toward the right edge, `CENTER` = facing the camera. The recording must **start** facing the camera. The mobile app maps these to user-facing instructions (front cameras often mirror the preview, not the file; verify per platform). Ask for a moderate turn (~30°); turns beyond ~48° make frames unusable.
+  - This is **weak liveness evidence**, NOT presentation-attack detection.
+
+---
+
+### 2.6b Upload Liveness Challenge Video (DEC-015)
+- **Method & Path**: `PUT /api/v1/kyc/sessions/{session_id}/liveness/video?challenge_id=<challenge_id>`
+- **Authentication**: Bearer JWT required (must be session owner)
+- **Request Headers**: `Authorization: Bearer <token>`, `Content-Type: video/mp4 | video/quicktime | video/webm | video/x-msvideo`, `Content-Length` recommended
+- **Request Body**: the raw video bytes (not multipart, not JSON)
+- **Response Schema**: `KYCSessionResponse` (`state: "BIOMETRIC_PENDING"`, `capture_metadata.capture_mode: "active_challenge_video"`)
+- **Success Status**: `200 OK`
+- **Error Status Codes**: `401`, `403`, `404`, `409` (`INVALID_STATE_TRANSITION`, `LIVENESS_CHALLENGE_NOT_ISSUED`, `LIVENESS_CHALLENGE_MISMATCH`, `LIVENESS_CHALLENGE_ALREADY_USED`, `LIVENESS_CHALLENGE_EXPIRED`), `410`, `413` (`MEDIA_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `422` (`EMPTY_MEDIA`, `MEDIA_SIGNATURE_MISMATCH`, invalid `challenge_id`)
+- **Business Rules**:
+  - Ownership, state and challenge validity are checked **before** any bytes are stored. The body is streamed to private server storage (`BEA_BIOMETRIC_STORAGE_DIR`) under a server-generated name, with a hard byte cap and a container-signature check.
+  - A challenge can be answered once. The stored video is **deleted** after `/biometric/verify` runs, or when the session expires. Storage paths are never returned.
+  - The selfie used for face matching is taken from this video, so the client cannot choose the comparison image.
+- **Example**:
+  ```powershell
+  curl.exe -X PUT "http://127.0.0.1:8000/api/v1/kyc/sessions/$SID/liveness/video?challenge_id=$CID" `
+    -H "Authorization: Bearer $TOKEN" -H "Content-Type: video/mp4" --data-binary "@challenge.mp4"
+  ```
+
+---
+
 ### 2.7 Run Biometric Verification
 - **Method & Path**: `POST /api/v1/kyc/sessions/{session_id}/biometric/verify`
 - **Authentication**: Bearer JWT required (must be session owner)
@@ -220,7 +255,14 @@ The backend emits two JSON error shapes depending on the layer:
   - Only permitted when `state == "BIOMETRIC_PENDING"`.
   - Runs `RealAIVerificationAdapter` (YuNet + `QualityAssessor` + SFace cosine similarity) on `front_fixture_ref` vs `selfie_with_id_ref` when `BEA_BIOMETRIC_FIXTURES_ENABLED=true`.
   - When `BEA_BIOMETRIC_FIXTURES_ENABLED=false` (default), returns `overall_status: "PROCESSING_ERROR"`, `reason: "BIOMETRIC_FIXTURES_DISABLED"`, and routes the session to `state: "MANUAL_REVIEW"`.
-  - Under the current implementation, **all** real AI outcomes (`EVIDENCE_COLLECTED`, `INSUFFICIENT_EVIDENCE`, `PROCESSING_ERROR`) route to `state: "MANUAL_REVIEW"` because PAD and temporal liveness are unavailable.
+  - **Fixture path** (`/captures`): all real AI outcomes (`EVIDENCE_COLLECTED`, `INSUFFICIENT_EVIDENCE`, `PROCESSING_ERROR`) route to `state: "MANUAL_REVIEW"`; this path never approves.
+  - **Active-challenge path** (`/liveness/video`): evaluates the head-turn challenge, then matches the ID fixture (`front_fixture_ref`) against a frontal frame from the video using the SFace vendor-default cosine threshold `BEA_IDENTITY_MATCH_THRESHOLD` (`0.363`, **not calibrated**).
+    - Challenge FAIL → `REJECTED` (`LIVENESS_CHALLENGE_FAILED`) → `BIOMETRIC_REJECTED`.
+    - Challenge `INSUFFICIENT_EVIDENCE` / `PROCESSING_ERROR` → back to `DOCUMENTS_SUBMITTED` for a new challenge while attempts remain, otherwise `MANUAL_REVIEW`.
+    - With `BEA_LIVENESS_POLICY=active_challenge`: similarity below threshold → `REJECTED` (`IDENTITY_MISMATCH`); quality `WARNING` → `EVIDENCE_COLLECTED` (`MANUAL_REVIEW`); otherwise `APPROVED` (`APPROVED_ACTIVE_CHALLENGE_POLICY`) → `BIOMETRIC_APPROVED`.
+    - With `BEA_LIVENESS_POLICY=strict_pad` (default): `EVIDENCE_COLLECTED` (`EVIDENCE_COLLECTED_PAD_UNAVAILABLE`) → `MANUAL_REVIEW`.
+  - `passive_anti_spoofing.status` is always `UNAVAILABLE`. `temporal_liveness.method == "ACTIVE_CHALLENGE"` identifies challenge evidence. The observed pose sequence is not returned (only coarse reason codes).
+  - `BEA_LIVENESS_POLICY=active_challenge` is refused at startup unless `BEA_APP_ENV` is `development` or `demo`.
 
 ---
 
@@ -325,12 +367,13 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 | State | Permitted Next Actions | Currently Reachable? | Notes |
 |---|---|---|---|
 | `CREATED` | `submit_documents` | Yes | Initial state on `POST /sessions` |
-| `DOCUMENTS_SUBMITTED` | `submit_captures` | Yes | After `POST /documents` |
-| `BIOMETRIC_PENDING` | `verify_biometrics` | Yes | After `POST /captures` |
-| `MANUAL_REVIEW` | `[]` (terminal for client) | **Yes (current default)** | All `RealAIVerificationAdapter` outcomes route here |
-| `BIOMETRIC_APPROVED` | `submit_dossier` | **Blocked in real adapter** | Schema/service state exists; unreachable until PAD & temporal liveness are cleared |
-| `BIOMETRIC_REJECTED` | `[]` | Schema/service only | Reachable only if an adapter returns `overall_status: "REJECTED"` |
-| `SUBMITTED` | `[]` | **Blocked** | Requires `BIOMETRIC_APPROVED` |
+| `DOCUMENTS_SUBMITTED` | `submit_captures`, `issue_liveness_challenge`, `upload_liveness_video` | Yes | After `POST /documents`; also re-entered after a retryable challenge result |
+| `BIOMETRIC_PENDING` | `verify_biometrics` | Yes | After `POST /captures` or `PUT /liveness/video` |
+| `VERIFYING` | `[]` | Transient | Set atomically while AI runs; a concurrent second `verify` gets `409 INVALID_STATE_TRANSITION` |
+| `MANUAL_REVIEW` | `[]` (terminal for client) | Yes | Fixture path outcomes; `strict_pad` challenge outcomes; exhausted attempts |
+| `BIOMETRIC_APPROVED` | `submit_dossier` | **Only with `BEA_LIVENESS_POLICY=active_challenge`** | Challenge PASS + identity PASS + quality PASS |
+| `BIOMETRIC_REJECTED` | `[]` | Yes (challenge path) | Challenge FAIL, or identity mismatch under `active_challenge` |
+| `SUBMITTED` | `[]` | Only with `active_challenge` policy | Requires `BIOMETRIC_APPROVED` |
 | `EXPIRED` | `[]` | Yes | Triggered when `expires_at <= now` |
 
 ### 3.2 Fixture-Based Development Workflow & Limitations
@@ -431,8 +474,10 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 - **Policy Enforcement (`DefaultPaymentAuthorizationPolicy`)**:
   - `verification_session_id` must exist (`404`) and belong to the authenticated payer (`403`).
   - Session must not be expired (`409`) and `verification_result.executed_at` must be within `10` minutes (`409 VERIFICATION_EXPIRED_STALE`).
-  - Requires `state == "BIOMETRIC_APPROVED"`, `overall_status == "APPROVED"`, `passive_anti_spoofing.status == "PASS"`, and `temporal_liveness.status == "PASS"`.
-  - Because PAD is `UNAVAILABLE` and temporal liveness is `NOT_IMPLEMENTED`, `POST /api/v1/payments/authorize` **always rejects with `409 BIOMETRIC_VERIFICATION_INSUFFICIENT`** in the real pipeline, leaving the wallet balance untouched.
+  - Requires `state == "BIOMETRIC_APPROVED"` and `overall_status == "APPROVED"`, plus liveness according to `BEA_LIVENESS_POLICY`:
+    - `strict_pad` (default): `passive_anti_spoofing.status == "PASS"` and `temporal_liveness.status == "PASS"`. PAD is `UNAVAILABLE`, so payments **always reject with `409 BIOMETRIC_VERIFICATION_INSUFFICIENT`**.
+    - `active_challenge` (prototype demo, DEC-015): `temporal_liveness.status == "PASS"` with `method == "ACTIVE_CHALLENGE"`, and `passive_anti_spoofing.status` in `PASS | UNAVAILABLE` (a PAD `FAIL` still blocks). This accepts **weak** liveness and must never be described as anti-spoofing.
+  - Known coupling (open): the payment must use the same KYC session, before `/submit`, within 10 minutes of verification, once per session.
 
 ---
 
@@ -448,9 +493,10 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 ### 6.2 KYC Sequence
 1. `POST /api/v1/kyc/sessions` with `{}` (or `{"applicant_ref": "..."}`) → save `session_id`.
 2. `POST /api/v1/kyc/sessions/{session_id}/documents` with `document_type`, `front_fixture_ref`, `back_fixture_ref`.
-3. `POST /api/v1/kyc/sessions/{session_id}/captures` with `selfie_with_id_ref`, `live_video_ref`, `video_duration_seconds`.
-4. `POST /api/v1/kyc/sessions/{session_id}/biometric/verify` → inspect `state` (`MANUAL_REVIEW`) and `verification_result` component statuses.
-5. Do **not** expect `POST .../submit` to succeed yet (`409 INVALID_STATE_TRANSITION`).
+3. **Preferred (camera)**: `POST .../liveness/challenge` → show `steps` to the user → record one video performing them, starting centered → `PUT .../liveness/video?challenge_id=...` with the raw video bytes before `expires_at`.
+   **Legacy (fixtures)**: `POST .../captures` with `selfie_with_id_ref`, `live_video_ref`, `video_duration_seconds` (always ends in `MANUAL_REVIEW`).
+4. `POST /api/v1/kyc/sessions/{session_id}/biometric/verify` → branch on `state`: `BIOMETRIC_APPROVED` (continue), `BIOMETRIC_REJECTED` (show reason), `DOCUMENTS_SUBMITTED` (retry: request a new challenge), `MANUAL_REVIEW` (stop).
+5. `POST .../submit` succeeds only from `BIOMETRIC_APPROVED`.
 
 ### 6.3 Wallet & Payments
 - **Wallet**: `GET /api/v1/wallet` with Bearer JWT → displays `balance` + `currency` (`"DZD"`).
@@ -473,4 +519,4 @@ The following endpoints from the initial project plan are **NOT implemented** an
 - `POST /api/v1/auth/login` (biometric login) & `POST /api/v1/auth/login-pin`
 - `POST /api/v1/biometric/verify` (post-enrollment verification)
 - `GET /api/v1/audit/events` (audit log viewer)
-- Multipart binary media upload on `/documents` or `/captures` (or `/liveness`)
+- Binary upload of ID document images (documents are still server-allowlisted fixtures). Liveness video upload is implemented (Section 2.6b).

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import secrets
 from pathlib import Path
+from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -18,7 +20,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "sqlite:///./bea_kyc.db"
     kyc_session_ttl_minutes: int = 30
-    biometric_storage_dir: str = "./private_biometric_tmp"
+    # Private, server-controlled temporary media storage (never served; files deleted after verification)
+    biometric_storage_dir: Path = _REPO_ROOT / "backend" / "private_biometric_tmp"
 
     # Security & auth configuration (defaults safe for production; dev flags must be opted in)
     dev_auth_enabled: bool = False
@@ -33,6 +36,17 @@ class Settings(BaseSettings):
     sface_model_path: Path = _REPO_ROOT / "ai" / "models" / "face_recognition_sface_2021dec.onnx"
     max_fixture_bytes: int = 10 * 1024 * 1024  # 10 MB
 
+    # Liveness policy (DEC-015). "strict_pad" (default, fail-closed) requires passive PAD PASS, which is
+    # currently unavailable, so nothing auto-approves. "active_challenge" accepts a server-issued head-turn
+    # challenge-response as WEAK liveness (NOT presentation-attack detection) for prototype demos only.
+    liveness_policy: Literal["strict_pad", "active_challenge"] = "strict_pad"
+    liveness_challenge_length: int = 5  # see DEC-015 replay guess-rate analysis
+    liveness_challenge_ttl_seconds: int = 120
+    liveness_max_attempts: int = 3
+    max_liveness_video_bytes: int = 15 * 1024 * 1024  # 15 MB
+    # OpenCV Zoo's published SFace cosine threshold. Vendor default, NOT calibrated on our population (KI-04).
+    identity_match_threshold: float = 0.363
+
     # Simulated banking & payment policy (prototype only)
     supported_currency: str = "DZD"
     default_simulated_wallet_balance: str = "10000.00"
@@ -44,6 +58,13 @@ class Settings(BaseSettings):
         env_file=".env",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _active_challenge_only_in_dev_or_demo(self) -> "Settings":
+        # DEC-015: active-challenge approval relies on fixture ID documents and weak liveness.
+        if self.liveness_policy == "active_challenge" and self.app_env.strip().lower() not in ("development", "demo"):
+            raise ValueError("BEA_LIVENESS_POLICY=active_challenge is only permitted when BEA_APP_ENV is development or demo.")
+        return self
 
     def resolve_jwt_secret(self) -> str:
         """Return configured JWT secret, or ephemeral secret in dev-only mode."""

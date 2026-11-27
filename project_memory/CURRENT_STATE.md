@@ -1,22 +1,34 @@
 # Current State
 
 **Last Updated**: 2026-11-27  
-**Current Phase**: Task 3E-A Complete (API Contract Reconciliation & Flutter Integration Readiness)
+**Current Phase**: DEC-015 Active Head-Turn Challenge Liveness — implemented, test-verified, not yet validated on real recordings
 
-## What Currently Works
-- **AI Workspace (`ai/.venv`, Python 3.12.10)**: YuNet detection (`aspect_dynamic` + `letterbox`), `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py`, `benchmark_cpu.py`, `ai/liveness/` fail-closed streaming video decoder (`video_decoder.py`), temporal facial evidence analyzer (`temporal_analyzer.py`), `benchmark_video_cpu.py`, PAD evaluation framework (`49 passed`), and documented dataset/evaluation plan (`docs/DATASET_RESEARCH.md`, `docs/BIOMETRIC_EVALUATION_PLAN.md`).
-- **Backend Workspace (`backend/.venv`, Python 3.12.10)**:
-  - PyJWT HS256 auth + dev-only `POST /api/v1/auth/dev-login` (`user_a`, `user_b`, disabled by default).
-  - KYC sessions (`owner_user_id`, Alembic `0001..0004`, `401`/`403`/`404` ownership, injected `Settings` TTL, `BEA_BIOMETRIC_FIXTURES_ENABLED=false` boundary, `RealAIVerificationAdapter` on still-image fixtures).
-  - Simulated `Wallet` (`GET /api/v1/wallet`, `DZD` Decimal `Numeric(14, 2)`) & `Payment` (`POST /api/v1/payments/authorize`) with `DefaultPaymentAuthorizationPolicy`, freshness window (`10 min`), one-time session consumption (`payment_consumed_at` replay protection), atomic single-transaction debit + double-spend guard, and audit events.
-  - **Biometric Payment Gate**: High similarity + `MANUAL_REVIEW` / `UNAVAILABLE` PAD **intentionally rejects** payment (`409 BIOMETRIC_VERIFICATION_INSUFFICIENT`).
-  - **API & Migration Verification**: `docs/API_CONTRACT.md` guarded by `test_api_contract.py`; Alembic `0001..0004` upgrade/downgrade verified in isolated `test_migrations.py` (`26 passed` in `backend/tests/`).
+## What Currently Works (verified in session on 2026-11-27)
+- **AI Workspace (`ai/.venv`)**:
+  - YuNet detection, `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py` and the CPU benchmarks.
+  - Fail-closed video decoder and temporal evidence analyzer, plus the PAD evaluation framework.
+  - **New**: `ai/liveness/active_challenge.py` checks a server-issued head-turn challenge (LEFT/RIGHT/CENTER yaw sequence from 5-point landmarks), single-face frames and SFace identity consistency, and returns a frontal reference frame. It is weak liveness, NOT PAD.
+  - Tests: `ai/.venv/Scripts/python -m pytest ai/tests -q` → **86 passed**.
+- **Backend Workspace (`backend/.venv`)**:
+  - PyJWT auth and dev-only `dev-login`.
+  - KYC sessions with ownership checks and Alembic `0001..0005`.
+  - Simulated wallet and payments with replay protection and atomic debit.
+  - **New**:
+    - `POST /kyc/sessions/{id}/liveness/challenge` and `PUT /kyc/sessions/{id}/liveness/video` (raw video body, private bounded storage, deleted after verification or on session expiry).
+    - The adapter's `verify_active_challenge_session`, which matches the ID fixture against a frame from the challenge video.
+    - The `BEA_LIVENESS_POLICY` setting. With `active_challenge`, an end-to-end KYC approval followed by a successful payment is possible.
+  - Tests: from `backend/`, `PYTHONPATH="..;." .venv/Scripts/python -m pytest tests -q` → **51 passed**.
+- **Default stays fail-closed**: `BEA_LIVENESS_POLICY=strict_pad` keeps the earlier behaviour (no auto-approval, payments rejected).
 
 ## What Does Not Exist / Is Not Started Yet
-- Cleared passive anti-spoofing weights (`KI-08`) and temporal liveness.
-- Experimentally calibrated production similarity threshold (`KI-04`).
-- Production media upload (multipart), `POST /api/v1/auth/login`, `GET /api/v1/audit/events`, and `mobile/flutter_app/` (developed separately on `feature/flutter-app`).
+- Cleared passive anti-spoofing weights (`KI-08`).
+- A calibrated identity threshold: `0.363` is the SFace vendor default (`KI-04`).
+- Real head-turn recordings to validate the yaw thresholds (`KI-12`).
+- ID document image upload (documents are still allowlisted fixtures).
+- Users/accounts/enrollment, `POST /auth/login`, PIN fallback, merchant QR payload, transaction history, `GET /audit/events`.
+- A separate payment step-up verification: today's payment reuses the KYC session.
+- The Flutter app: not in this repo, and the `feature/flutter-app` branch is not on the remote.
 
 ## Blockers
-- **Liveness Weight Licensing (`KI-08`)**: Pending legal/team decision on passive anti-spoofing weights (`docs/LIVENESS_RESEARCH.md`).
-- **Accuracy Evaluation Pending (`KI-04`)**: Multi-subject dataset needed for FAR/FRR/EER calibration.
+- **Flutter app location and ownership**: unknown (asked the user).
+- **PAD licensing (`KI-08`)** and **evaluation data (`KI-04`)**: governance decisions pending.

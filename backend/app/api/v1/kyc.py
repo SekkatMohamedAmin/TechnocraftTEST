@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.ai.verification_adapter import VerificationAdapter
@@ -11,6 +14,7 @@ from app.db.session import get_db
 from app.schemas.kyc import (
     CreateSessionRequest,
     KYCSessionResponse,
+    LivenessChallengeResponse,
     SubmitCapturesRequest,
     SubmitDocumentsRequest,
     SubmitDossierRequest,
@@ -19,6 +23,7 @@ from app.schemas.kyc import (
 from app.security.deps import get_current_user, get_settings
 from app.security.users import AuthenticatedUser
 from app.services import kyc_service
+from app.services.media_storage import delete_media, normalize_content_type, store_video_stream
 
 router = APIRouter(prefix="/kyc", tags=["kyc"])
 
@@ -66,15 +71,77 @@ def submit_kyc_captures(
     return kyc_service.submit_captures(db, session_id, actor_user_id=current_user.user_id, payload=payload)
 
 
+@router.post(
+    "/sessions/{session_id}/liveness/challenge",
+    response_model=LivenessChallengeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def issue_kyc_liveness_challenge(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> LivenessChallengeResponse:
+    """Issue a server-random head-turn challenge (weak liveness; NOT presentation-attack detection)."""
+    return kyc_service.issue_liveness_challenge(db, session_id, actor_user_id=current_user.user_id, cfg=cfg)
+
+
+@router.put(
+    "/sessions/{session_id}/liveness/video",
+    response_model=KYCSessionResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                ct: {"schema": {"type": "string", "format": "binary"}}
+                for ct in ("video/mp4", "video/quicktime", "video/webm", "video/x-msvideo")
+            },
+        }
+    },
+)
+async def upload_kyc_liveness_video(
+    session_id: str,
+    request: Request,
+    challenge_id: Annotated[str, Query(min_length=8, max_length=64, pattern=r"^lch_[a-f0-9]{32}$")],
+    content_type: Annotated[str | None, Header()] = None,
+    content_length: Annotated[int | None, Header(ge=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> KYCSessionResponse:
+    """Upload the raw video answering the current challenge (request body = video bytes)."""
+    actor = current_user.user_id
+    # Ownership, state and challenge validity are checked before any bytes are stored.
+    await run_in_threadpool(
+        kyc_service.check_liveness_upload_allowed, db, session_id, actor, challenge_id, cfg
+    )
+    media = await store_video_stream(
+        request.stream(),
+        storage_root=cfg.biometric_storage_dir,
+        session_id=session_id,
+        content_type=normalize_content_type(content_type),
+        max_bytes=cfg.max_liveness_video_bytes,
+        declared_length=content_length,
+    )
+    try:
+        return await run_in_threadpool(
+            kyc_service.attach_liveness_video, db, session_id, actor, challenge_id, media, cfg
+        )
+    except BaseException:
+        delete_media(media.path)
+        raise
+
+
 @router.post("/sessions/{session_id}/biometric/verify", response_model=KYCSessionResponse)
 def verify_kyc_biometrics(
     session_id: str,
     db: Session = Depends(get_db),
     adapter: VerificationAdapter = Depends(get_verification_adapter),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
     return kyc_service.verify_biometrics(
-        db, session_id, actor_user_id=current_user.user_id, adapter=adapter
+        db, session_id, actor_user_id=current_user.user_id, adapter=adapter, cfg=cfg
     )
 
 

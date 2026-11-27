@@ -32,7 +32,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
     cfg = _make_alembic_config(db_url)
     head_rev = ScriptDirectory.from_config(cfg).get_current_head()
-    assert head_rev == "0004_payment_replay_protection"
+    assert head_rev == "0005_liveness_challenge"
 
     command.upgrade(cfg, "head")
 
@@ -49,6 +49,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
             "state",
             "payment_consumed_at",
             "payment_consumed_by_payment_id",
+            "liveness_challenge",
         }.issubset(kyc_cols)
 
         audit_cols = {c["name"] for c in insp.get_columns("audit_events")}
@@ -83,7 +84,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
         with engine.begin() as conn:
             rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "0004_payment_replay_protection"
+            assert rev == "0005_liveness_challenge"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:

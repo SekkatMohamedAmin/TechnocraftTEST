@@ -27,6 +27,8 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("GET", "/api/v1/kyc/sessions/{session_id}"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/documents"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/captures"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/liveness/challenge"),
+        ("PUT", "/api/v1/kyc/sessions/{session_id}/liveness/video"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/biometric/verify"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/submit"),
         ("GET", "/api/v1/wallet"),
@@ -112,6 +114,7 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
     assert {s.value for s in KYCState} == {
         "CREATED",
         "DOCUMENTS_SUBMITTED",
+        "VERIFYING",
         "BIOMETRIC_PENDING",
         "BIOMETRIC_APPROVED",
         "BIOMETRIC_REJECTED",

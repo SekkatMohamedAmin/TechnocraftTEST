@@ -43,6 +43,8 @@ class ComponentCheckResult(BaseModel):
     measurable: bool
     score: Optional[float] = None
     detail: str
+    # Which technique produced this result, e.g. "ACTIVE_CHALLENGE" for temporal_liveness. Additive field.
+    method: Optional[str] = None
 
 
 class VerificationOutcomeResponse(BaseModel):
@@ -64,6 +66,30 @@ class VerificationOutcomeResponse(BaseModel):
     reason: str
     ai_latency_ms: Optional[float] = None
     executed_at: datetime
+
+
+class LivenessChallengeResponse(BaseModel):
+    """Server-issued head-turn challenge. The client records ONE video performing these steps in order.
+
+    Step semantics are in image coordinates of the uploaded (non-mirrored) video frames:
+    LEFT = nose moves toward the image's left edge, RIGHT = toward the right edge, CENTER = facing camera.
+    The recording must begin facing the camera (CENTER).
+    """
+
+    session_id: str
+    challenge_id: str
+    steps: list[Literal["LEFT", "RIGHT", "CENTER"]]
+    issued_at: datetime
+    expires_at: datetime
+    attempt: int
+    max_attempts: int
+    max_video_bytes: int
+    accepted_content_types: list[str]
+    liveness_method: Literal["ACTIVE_CHALLENGE"] = "ACTIVE_CHALLENGE"
+    limitations: str = (
+        "Active head-turn challenge is weak liveness evidence. It is NOT presentation-attack detection "
+        "and does not defeat high-quality replays, masks, deepfakes, or camera injection."
+    )
 
 
 class KYCSessionResponse(BaseModel):

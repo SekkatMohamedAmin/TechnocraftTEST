@@ -34,3 +34,17 @@ class InvalidTransitionError(BackendError):
         if detail:
             msg = f"{msg} {detail}"
         super().__init__("INVALID_STATE_TRANSITION", msg, 409)
+
+
+class LivenessChallengeError(BackendError):
+    """Challenge missing, expired, mismatched, already used, or attempts exhausted."""
+
+    def __init__(self, code: str, message: str, status_code: int = 409) -> None:
+        super().__init__(code, message, status_code)
+
+
+class MediaValidationError(BackendError):
+    """Uploaded media rejected (size, type, or content signature)."""
+
+    def __init__(self, code: str, message: str, status_code: int = 422) -> None:
+        super().__init__(code, message, status_code)

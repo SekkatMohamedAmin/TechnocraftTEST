@@ -20,7 +20,8 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     app.state.settings = active_settings
     app.state.user_directory = DevUserDirectory()
     app.state.verification_adapter = RealAIVerificationAdapter(
-        fixtures_enabled=active_settings.biometric_fixtures_enabled
+        fixtures_enabled=active_settings.biometric_fixtures_enabled,
+        cfg=active_settings,
     )
     app.state.payment_policy = DefaultPaymentAuthorizationPolicy()
 
@@ -32,7 +33,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=cors_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
 

@@ -16,6 +16,7 @@ class KYCState(str, Enum):
     CREATED = "CREATED"
     DOCUMENTS_SUBMITTED = "DOCUMENTS_SUBMITTED"
     BIOMETRIC_PENDING = "BIOMETRIC_PENDING"
+    VERIFYING = "VERIFYING"  # transient: verification claimed atomically, AI running
     BIOMETRIC_APPROVED = "BIOMETRIC_APPROVED"
     BIOMETRIC_REJECTED = "BIOMETRIC_REJECTED"
     MANUAL_REVIEW = "MANUAL_REVIEW"
@@ -39,6 +40,8 @@ class KYCSession(Base):
     document_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     capture_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Server-only liveness challenge state (steps, expiry, attempts, private storage key). Never returned to clients.
+    liveness_challenge: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payment_consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_consumed_by_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

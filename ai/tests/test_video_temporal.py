@@ -362,8 +362,41 @@ def test_unreliable_metadata_zero_fps_lying_frame_count_and_non_monotonic_pos_ms
         detector=detector,
         sampling_config=VideoSamplingConfig(sample_interval_seconds=0.5, max_sampled_frames=5, min_duration_seconds=1.0),
     )
+    # POS_MSEC is constantly 0.0, so only frame 0 carries a decoder timestamp and the
+    # duration cannot be established: the decoder must fail closed on unreliable timestamps
+    # before it can evaluate the (lying) metadata duration.
     assert res_lying.overall_status == "INSUFFICIENT_EVIDENCE"
-    assert "VIDEO_TOO_SHORT" in res_lying.reason_codes
+    assert "UNRELIABLE_DURATION_TIMESTAMPS" in res_lying.reason_codes
+
+    # 2b. Same lying frame_count, but with monotonic decoder timestamps (10 frames @ 30 fps
+    # = ~0.3s actual span) -> reliable duration is measured and VIDEO_TOO_SHORT is reported.
+    cap_lying_ts = MagicMock()
+    cap_lying_ts.isOpened.return_value = True
+    grabs_ts = {"n": 0}
+    lying_meta = {cv2.CAP_PROP_FPS: 30.0, cv2.CAP_PROP_FRAME_COUNT: 150.0, cv2.CAP_PROP_FRAME_WIDTH: 320.0, cv2.CAP_PROP_FRAME_HEIGHT: 240.0}
+
+    def lying_ts_get(p: int) -> float:
+        if p == cv2.CAP_PROP_POS_MSEC:
+            return max(grabs_ts["n"] - 1, 0) * (1000.0 / 30.0)
+        return lying_meta.get(p, 0.0)
+
+    def grab_10_ts() -> bool:
+        if grabs_ts["n"] >= 10:
+            return False
+        grabs_ts["n"] += 1
+        return True
+
+    cap_lying_ts.get.side_effect = lying_ts_get
+    cap_lying_ts.grab.side_effect = grab_10_ts
+    cap_lying_ts.retrieve.return_value = (True, valid_frame)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda _: cap_lying_ts)
+    res_lying_ts = analyze_video_temporal_evidence(
+        dummy,
+        detector=detector,
+        sampling_config=VideoSamplingConfig(sample_interval_seconds=0.1, max_sampled_frames=5, min_duration_seconds=1.0),
+    )
+    assert res_lying_ts.overall_status == "INSUFFICIENT_EVIDENCE"
+    assert "VIDEO_TOO_SHORT" in res_lying_ts.reason_codes
 
     # 3. Non-monotonic CAP_PROP_POS_MSEC (0, 500, 400, 0) -> timestamps remain strictly monotonic
     cap_vfr = MagicMock()

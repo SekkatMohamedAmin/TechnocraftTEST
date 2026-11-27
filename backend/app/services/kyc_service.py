@@ -5,13 +5,16 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from ai.liveness.active_challenge import generate_challenge
 from app.ai.verification_adapter import VerificationAdapter
 from app.core.config import Settings, settings as default_settings
 from app.core.errors import (
     ForbiddenError,
     InvalidTransitionError,
+    LivenessChallengeError,
     SessionExpiredError,
     SessionNotFoundError,
 )
@@ -19,17 +22,28 @@ from app.models.kyc_session import KYCSession, KYCState
 from app.schemas.kyc import (
     CreateSessionRequest,
     KYCSessionResponse,
+    LivenessChallengeResponse,
     SubmitCapturesRequest,
     SubmitDocumentsRequest,
     SubmitDossierRequest,
     SubmitDossierResponse,
+    VerificationOutcomeResponse,
 )
 from app.services.audit_service import record_audit_event
+from app.services.media_storage import (
+    ALLOWED_VIDEO_TYPES,
+    StoredMedia,
+    delete_media,
+    resolve_storage_key,
+)
+
+ACTIVE_CHALLENGE_CAPTURE_MODE = "active_challenge_video"
 
 PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.CREATED.value: ["submit_documents"],
-    KYCState.DOCUMENTS_SUBMITTED.value: ["submit_captures"],
+    KYCState.DOCUMENTS_SUBMITTED.value: ["submit_captures", "issue_liveness_challenge", "upload_liveness_video"],
     KYCState.BIOMETRIC_PENDING.value: ["verify_biometrics"],
+    KYCState.VERIFYING.value: [],
     KYCState.BIOMETRIC_APPROVED.value: ["submit_dossier"],
     KYCState.BIOMETRIC_REJECTED.value: [],
     KYCState.MANUAL_REVIEW.value: [],
@@ -63,11 +77,21 @@ def _to_response(session: KYCSession) -> KYCSessionResponse:
     )
 
 
+def _purge_liveness_media(session: KYCSession, cfg: Settings) -> None:
+    """Delete any stored liveness video and clear its key (privacy: no raw media retention)."""
+    ch = session.liveness_challenge
+    if not isinstance(ch, dict) or not ch.get("storage_key"):
+        return
+    delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"])))
+    session.liveness_challenge = {**ch, "storage_key": None, "media_purged_at": _utcnow().isoformat()}
+
+
 def _get_owned_session(
     db: Session,
     session_id: str,
     actor_user_id: str,
     raise_on_expired: bool = True,
+    cfg: Settings = default_settings,
 ) -> KYCSession:
     session = db.get(KYCSession, session_id)
     if session is None:
@@ -92,6 +116,7 @@ def _get_owned_session(
     if _ensure_utc(session.expires_at) <= _utcnow():
         prev = session.state
         session.state = KYCState.EXPIRED.value
+        _purge_liveness_media(session, cfg)
         record_audit_event(db, session.id, "SESSION_EXPIRED", from_state=prev, to_state=session.state)
         db.commit()
         db.refresh(session)
@@ -228,8 +253,9 @@ def verify_biometrics(
     session_id: str,
     actor_user_id: str,
     adapter: VerificationAdapter,
+    cfg: Settings = default_settings,
 ) -> KYCSessionResponse:
-    session = _get_owned_session(db, session_id, actor_user_id)
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     if session.state != KYCState.BIOMETRIC_PENDING.value:
         record_audit_event(
             db,
@@ -241,17 +267,65 @@ def verify_biometrics(
         db.commit()
         raise InvalidTransitionError(session.state, "verify_biometrics")
 
-    outcome = adapter.verify_session(
-        session_id=session.id,
-        document_metadata=session.document_metadata or {},
-        capture_metadata=session.capture_metadata or {},
-    )
+    # Atomically claim the session so concurrent verify calls cannot both process the same evidence.
+    claimed = db.execute(
+        update(KYCSession)
+        .where(KYCSession.id == session.id, KYCSession.state == KYCState.BIOMETRIC_PENDING.value)
+        .values(state=KYCState.VERIFYING.value)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise InvalidTransitionError(
+            KYCState.VERIFYING.value, "verify_biometrics", detail="Verification already in progress or completed."
+        )
+    db.commit()  # release the write lock while CPU-bound inference runs
+    session.state = KYCState.VERIFYING.value
 
-    prev = session.state
+    capture_metadata = session.capture_metadata or {}
+    is_active_challenge = capture_metadata.get("capture_mode") == ACTIVE_CHALLENGE_CAPTURE_MODE
+    attempts_used = int((session.liveness_challenge or {}).get("attempts", 0)) if is_active_challenge else 0
+    try:
+        if is_active_challenge:
+            outcome = _run_active_challenge_verification(session, adapter, cfg)
+        else:
+            outcome = adapter.verify_session(
+                session_id=session.id,
+                document_metadata=session.document_metadata or {},
+                capture_metadata=capture_metadata,
+            )
+    except BaseException:
+        # Never leave a session stuck in VERIFYING. Challenge media is already deleted, so a
+        # challenge session goes back to DOCUMENTS_SUBMITTED (or MANUAL_REVIEW when out of attempts).
+        if not is_active_challenge:
+            session.state = KYCState.BIOMETRIC_PENDING.value
+        elif attempts_used < cfg.liveness_max_attempts:
+            session.state = KYCState.DOCUMENTS_SUBMITTED.value
+        else:
+            session.state = KYCState.MANUAL_REVIEW.value
+        record_audit_event(
+            db,
+            session.id,
+            "BIOMETRIC_VERIFICATION_ERROR",
+            from_state=KYCState.VERIFYING.value,
+            to_state=session.state,
+            details={"actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise
+
+    prev = KYCState.BIOMETRIC_PENDING.value
     if outcome.overall_status == "APPROVED":
         next_state = KYCState.BIOMETRIC_APPROVED.value
     elif outcome.overall_status == "REJECTED":
         next_state = KYCState.BIOMETRIC_REJECTED.value
+    elif (
+        is_active_challenge
+        and outcome.overall_status in ("INSUFFICIENT_EVIDENCE", "PROCESSING_ERROR")
+        and attempts_used < cfg.liveness_max_attempts
+    ):
+        # Retryable capture problem (e.g. too short, poor quality): the client may request a new challenge.
+        next_state = KYCState.DOCUMENTS_SUBMITTED.value
     else:
         next_state = KYCState.MANUAL_REVIEW.value
 
@@ -322,3 +396,231 @@ def submit_dossier(
         state=session.state,
         submitted_at=now,
     )
+
+
+def _run_active_challenge_verification(
+    session: KYCSession,
+    adapter: VerificationAdapter,
+    cfg: Settings,
+) -> VerificationOutcomeResponse:
+    """Run the bound document + challenge-video verification, then delete the video."""
+    ch = session.liveness_challenge
+    if not isinstance(ch, dict) or ch.get("status") != "VIDEO_RECEIVED" or not ch.get("storage_key"):
+        raise LivenessChallengeError("LIVENESS_VIDEO_MISSING", "No liveness video is bound to this session.")
+    verify_fn = getattr(adapter, "verify_active_challenge_session", None)
+    if verify_fn is None:
+        raise LivenessChallengeError(
+            "LIVENESS_VERIFICATION_UNSUPPORTED", "Configured verifier cannot evaluate liveness challenges.", 500
+        )
+    video_path = resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"]))
+    try:
+        outcome: VerificationOutcomeResponse = verify_fn(
+            session_id=session.id,
+            document_metadata=session.document_metadata or {},
+            video_path=video_path,
+            expected_sequence=list(ch.get("steps") or []),
+        )
+    finally:
+        delete_media(video_path)
+        session.liveness_challenge = {
+            **ch,
+            "status": "EVALUATED",
+            "storage_key": None,
+            "media_purged_at": _utcnow().isoformat(),
+        }
+    return outcome
+
+
+def _challenge_expires_at(ch: dict) -> datetime:
+    return _ensure_utc(datetime.fromisoformat(str(ch["expires_at"])))
+
+
+def issue_liveness_challenge(
+    db: Session,
+    session_id: str,
+    actor_user_id: str,
+    cfg: Settings = default_settings,
+) -> LivenessChallengeResponse:
+    """Issue a fresh server-random head-turn challenge for the session's liveness video."""
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
+    if session.state != KYCState.DOCUMENTS_SUBMITTED.value:
+        record_audit_event(
+            db,
+            session.id,
+            "TRANSITION_REJECTED",
+            from_state=session.state,
+            details={"action": "issue_liveness_challenge", "actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise InvalidTransitionError(session.state, "issue_liveness_challenge")
+
+    previous = session.liveness_challenge if isinstance(session.liveness_challenge, dict) else {}
+    attempts = int(previous.get("attempts", 0))
+    if attempts >= cfg.liveness_max_attempts:
+        prev_state = session.state
+        session.state = KYCState.MANUAL_REVIEW.value
+        record_audit_event(
+            db,
+            session.id,
+            "LIVENESS_ATTEMPTS_EXHAUSTED",
+            from_state=prev_state,
+            to_state=session.state,
+            details={"attempts": attempts, "actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise LivenessChallengeError(
+            "LIVENESS_ATTEMPTS_EXHAUSTED", "Maximum liveness attempts reached; session routed to manual review."
+        )
+
+    now = _utcnow()
+    expires_at = now + timedelta(seconds=cfg.liveness_challenge_ttl_seconds)
+    challenge_id = f"lch_{uuid.uuid4().hex}"
+    steps = generate_challenge(cfg.liveness_challenge_length)
+    session.liveness_challenge = {
+        "challenge_id": challenge_id,
+        "steps": list(steps),
+        "issued_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "attempts": attempts + 1,
+        "status": "ISSUED",
+        "storage_key": None,
+    }
+    record_audit_event(
+        db,
+        session.id,
+        "LIVENESS_CHALLENGE_ISSUED",
+        from_state=session.state,
+        to_state=session.state,
+        details={
+            "challenge_id": challenge_id,
+            "attempt": attempts + 1,
+            "step_count": len(steps),
+            "actor_user_id": actor_user_id,
+        },
+    )
+    db.commit()
+    return LivenessChallengeResponse(
+        session_id=session.id,
+        challenge_id=challenge_id,
+        steps=list(steps),  # type: ignore[arg-type]
+        issued_at=now,
+        expires_at=expires_at,
+        attempt=attempts + 1,
+        max_attempts=cfg.liveness_max_attempts,
+        max_video_bytes=cfg.max_liveness_video_bytes,
+        accepted_content_types=sorted(ALLOWED_VIDEO_TYPES),
+    )
+
+
+def _require_uploadable_challenge(
+    db: Session,
+    session: KYCSession,
+    challenge_id: str,
+    actor_user_id: str,
+) -> dict:
+    if session.state != KYCState.DOCUMENTS_SUBMITTED.value:
+        record_audit_event(
+            db,
+            session.id,
+            "TRANSITION_REJECTED",
+            from_state=session.state,
+            details={"action": "upload_liveness_video", "actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise InvalidTransitionError(session.state, "upload_liveness_video")
+
+    ch = session.liveness_challenge if isinstance(session.liveness_challenge, dict) else None
+    error: LivenessChallengeError | None = None
+    if ch is None or ch.get("status") is None:
+        error = LivenessChallengeError("LIVENESS_CHALLENGE_NOT_ISSUED", "Request a liveness challenge first.")
+    elif ch.get("challenge_id") != challenge_id:
+        error = LivenessChallengeError("LIVENESS_CHALLENGE_MISMATCH", "Video does not answer the current challenge.")
+    elif ch.get("status") != "ISSUED":
+        error = LivenessChallengeError("LIVENESS_CHALLENGE_ALREADY_USED", "This challenge has already been answered.")
+    elif _challenge_expires_at(ch) <= _utcnow():
+        error = LivenessChallengeError("LIVENESS_CHALLENGE_EXPIRED", "Liveness challenge expired; request a new one.")
+    if error is not None:
+        record_audit_event(
+            db,
+            session.id,
+            "LIVENESS_UPLOAD_REJECTED",
+            from_state=session.state,
+            details={"reason": error.code, "actor_user_id": actor_user_id},
+        )
+        db.commit()
+        raise error
+    assert ch is not None
+    return ch
+
+
+def check_liveness_upload_allowed(
+    db: Session,
+    session_id: str,
+    actor_user_id: str,
+    challenge_id: str,
+    cfg: Settings = default_settings,
+) -> None:
+    """Pre-flight ownership/state/challenge check BEFORE any upload bytes are stored."""
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
+    _require_uploadable_challenge(db, session, challenge_id, actor_user_id)
+
+
+def attach_liveness_video(
+    db: Session,
+    session_id: str,
+    actor_user_id: str,
+    challenge_id: str,
+    media: StoredMedia,
+    cfg: Settings = default_settings,
+) -> KYCSessionResponse:
+    """Bind a stored challenge video to the session and move it to BIOMETRIC_PENDING.
+
+    The caller must delete `media` if this raises.
+    """
+    session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
+    ch = _require_uploadable_challenge(db, session, challenge_id, actor_user_id)
+
+    # Atomic transition guard: only one concurrent upload may bind to the session.
+    claimed = db.execute(
+        update(KYCSession)
+        .where(KYCSession.id == session.id, KYCSession.state == KYCState.DOCUMENTS_SUBMITTED.value)
+        .values(state=KYCState.BIOMETRIC_PENDING.value)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise LivenessChallengeError("LIVENESS_CHALLENGE_ALREADY_USED", "This challenge has already been answered.")
+
+    now = _utcnow()
+    session.state = KYCState.BIOMETRIC_PENDING.value
+    session.liveness_challenge = {
+        **ch,
+        "status": "VIDEO_RECEIVED",
+        "storage_key": media.storage_key,
+        "video_received_at": now.isoformat(),
+    }
+    session.capture_metadata = {
+        "capture_mode": ACTIVE_CHALLENGE_CAPTURE_MODE,
+        "challenge_id": challenge_id,
+        "content_type": media.content_type,
+        "size_bytes": media.size_bytes,
+        "capture_source": "in_app_camera",
+        "liveness_verified": False,
+        "recorded_at": now.isoformat(),
+    }
+    record_audit_event(
+        db,
+        session.id,
+        "LIVENESS_VIDEO_RECEIVED",
+        from_state=KYCState.DOCUMENTS_SUBMITTED.value,
+        to_state=session.state,
+        details={
+            "challenge_id": challenge_id,
+            "size_bytes": media.size_bytes,
+            "content_type": media.content_type,
+            "actor_user_id": actor_user_id,
+        },
+    )
+    db.commit()
+    db.refresh(session)
+    return _to_response(session)

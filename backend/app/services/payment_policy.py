@@ -40,8 +40,10 @@ class DefaultPaymentAuthorizationPolicy:
     Rejects payment authorization unless:
     1. Verification session exists and belongs to the authenticated payer.
     2. Session is not expired and verification evidence is fresh.
-    3. Authoritative state is BIOMETRIC_APPROVED with PASS on detection, quality,
-       identity similarity, passive anti-spoofing, and temporal liveness.
+    3. Authoritative state is BIOMETRIC_APPROVED with overall APPROVED, and liveness per
+       `Settings.liveness_policy`: "strict_pad" requires passive PAD PASS + temporal PASS;
+       "active_challenge" (DEC-015, prototype) accepts temporal PASS from the ACTIVE_CHALLENGE
+       method with PAD PASS or UNAVAILABLE (weak liveness, not anti-spoofing).
     """
 
     def evaluate(
@@ -121,14 +123,25 @@ class DefaultPaymentAuthorizationPolicy:
             )
 
         passive_status = (vr.get("passive_anti_spoofing") or {}).get("status")
-        temporal_status = (vr.get("temporal_liveness") or {}).get("status")
+        temporal = vr.get("temporal_liveness") or {}
+        temporal_status = temporal.get("status")
         overall_status = vr.get("overall_status")
+
+        if cfg.liveness_policy == "active_challenge":
+            # DEC-015 (prototype only): accept a server-issued active challenge as WEAK liveness while
+            # passive PAD is unavailable. A PAD FAIL still blocks; this never treats the challenge as PAD.
+            liveness_ok = (
+                temporal_status == "PASS"
+                and temporal.get("method") == "ACTIVE_CHALLENGE"
+                and passive_status in ("PASS", "UNAVAILABLE")
+            )
+        else:
+            liveness_ok = passive_status == "PASS" and temporal_status == "PASS"
 
         if (
             session.state == KYCState.BIOMETRIC_APPROVED.value
             and overall_status == "APPROVED"
-            and passive_status == "PASS"
-            and temporal_status == "PASS"
+            and liveness_ok
         ):
             return PolicyDecision(
                 authorized=True,
