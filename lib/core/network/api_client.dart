@@ -128,6 +128,13 @@ class ApiClient {
       403 => 'Cette opération n’est pas autorisée pour votre compte.',
       404 => 'Service ou dossier introuvable. Vérifiez la configuration.',
       410 => 'Cette session KYC a expiré. Créez une nouvelle session.',
+      409 when code == 'INSUFFICIENT_BALANCE' =>
+        'Le solde est insuffisant pour ce paiement.',
+      409 when code == 'WALLET_INACTIVE' => 'Votre portefeuille est inactif.',
+      409
+          when code == 'VERIFICATION_EXPIRED_STALE' ||
+              code == 'VERIFICATION_SESSION_EXPIRED' =>
+        'La vérification d’identité a expiré. Ouvrez un nouveau dossier.',
       409 when code == 'BIOMETRIC_VERIFICATION_INSUFFICIENT' =>
         'Paiement bloqué : les preuves biométriques disponibles ne suffisent pas à autoriser ce paiement.',
       409 =>

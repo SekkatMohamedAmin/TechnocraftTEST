@@ -12,8 +12,13 @@ class _IntroState extends State<Intro> {
   int step = 0;
 
   @override
-  Widget build(BuildContext context) =>
-      Scaffold(body: step == 0 ? welcome() : discovery());
+  Widget build(BuildContext context) => Scaffold(
+    body: Reveal(
+      change: step,
+      from: step == 0 ? Offset.zero : const Offset(26, 0),
+      child: step == 0 ? welcome() : discovery(),
+    ),
+  );
 
   Widget welcome() => LayoutBuilder(
     builder: (context, viewport) {
@@ -33,10 +38,19 @@ class _IntroState extends State<Intro> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.asset(
-                      'assets/hq.jpg',
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(.24, -.2),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 1.035, end: 1),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 680),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, scale, photo) =>
+                          Transform.scale(scale: scale, child: photo),
+                      child: Image.asset(
+                        'assets/hq.jpg',
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(.24, -.2),
+                      ),
                     ),
                     const DecoratedBox(
                       decoration: BoxDecoration(
@@ -63,18 +77,26 @@ class _IntroState extends State<Intro> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Image.asset('assets/bea-lockup.png', height: 36),
+                    IconArrival(
+                      child: Image.asset('assets/bea-lockup.png', height: 36),
+                    ),
                     const SizedBox(height: 40),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 310),
-                      child: heading(
-                        'Votre banque, plus proche de vous',
-                        size: 34,
+                    Reveal(
+                      delay: const Duration(milliseconds: 55),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 310),
+                        child: heading(
+                          'Votre banque, plus proche de vous',
+                          size: 34,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const _ConstrainedCopy(
-                      'Accédez à vos services bancaires en toute sécurité grâce à une identité numérique fiable.',
+                    const Reveal(
+                      delay: Duration(milliseconds: 115),
+                      child: _ConstrainedCopy(
+                        'Accédez à vos services bancaires en toute sécurité grâce à une identité numérique fiable.',
+                      ),
                     ),
                     const SizedBox(height: 24),
                     dots(),
@@ -231,7 +253,9 @@ class _IntroState extends State<Intro> {
   Widget dots() => Row(
     children: [
       for (var i = 0; i < 3; i++)
-        Container(
+        AnimatedContainer(
+          duration: motionDuration(context),
+          curve: Curves.easeOutCubic,
           width: i == step ? 32 : 20,
           height: 4,
           margin: const EdgeInsets.only(right: 6),
@@ -363,13 +387,23 @@ class _IntroState extends State<Intro> {
     ),
   );
 
-  Widget cardIllustration() => Stack(
+  Widget cardIllustration() {
+    if (MediaQuery.disableAnimationsOf(context)) return cardFan(1);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 580),
+      curve: Curves.easeOutCubic,
+      builder: (_, progress, _) => cardFan(progress),
+    );
+  }
+
+  Widget cardFan(double progress) => Stack(
     alignment: Alignment.center,
     children: [
       Transform.translate(
-        offset: const Offset(0, -31),
+        offset: Offset(0, -31 * progress),
         child: Transform.rotate(
-          angle: .122,
+          angle: .122 * progress,
           child: SizedBox(
             width: 252,
             height: 159,
@@ -386,17 +420,17 @@ class _IntroState extends State<Intro> {
         ),
       ),
       Transform.rotate(
-        angle: -.0873,
+        angle: -.0873 * progress,
         child: const SizedBox(width: 300, child: PlatinumCard()),
       ),
       Positioned(
         left: 3,
-        bottom: 25,
+        bottom: 25 - 10 * (1 - progress),
         child: pill(Icons.south, 'Salaire reçu', '+ 75 000,00 DZD'),
       ),
       Positioned(
         right: 2,
-        bottom: 49,
+        bottom: 49 - 18 * (1 - progress),
         child: pill(Icons.qr_code, 'Paiement QR'),
       ),
     ],
@@ -509,7 +543,14 @@ class _SignInState extends State<SignIn> {
   bool visible = false;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(),
+    appBar: AppBar(
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 24),
+          child: Image.asset('assets/bea-mark.png', height: 24),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
@@ -567,18 +608,23 @@ class _SignInState extends State<SignIn> {
                                 for (var index = 0; index < 6; index++)
                                   SizedBox(
                                     width: 27,
-                                    child: index < pin.length && visible
-                                        ? Text(
-                                            pin[index],
-                                            textAlign: TextAlign.center,
-                                          )
-                                        : Icon(
-                                            index < pin.length
-                                                ? Icons.circle
-                                                : Icons.circle_outlined,
-                                            size: 12,
-                                            color: navy,
-                                          ),
+                                    child: AnimatedScale(
+                                      scale: index < pin.length ? 1.15 : 1,
+                                      duration: motionDuration(context),
+                                      curve: Curves.easeOutBack,
+                                      child: index < pin.length && visible
+                                          ? Text(
+                                              pin[index],
+                                              textAlign: TextAlign.center,
+                                            )
+                                          : Icon(
+                                              index < pin.length
+                                                  ? Icons.circle
+                                                  : Icons.circle_outlined,
+                                              size: 12,
+                                              color: navy,
+                                            ),
+                                    ),
                                   ),
                               ],
                             ),
@@ -647,6 +693,7 @@ class AccountOpening extends StatefulWidget {
 class _AccountOpeningState extends State<AccountOpening> {
   final form = GlobalKey<FormState>();
   final code = TextEditingController();
+  final codeFocus = FocusNode();
   late int step = widget.initialStep;
   int captures = 0;
   bool passport = false;
@@ -656,6 +703,7 @@ class _AccountOpeningState extends State<AccountOpening> {
 
   @override
   void dispose() {
+    codeFocus.dispose();
     code.dispose();
     super.dispose();
   }
@@ -697,10 +745,20 @@ class _AccountOpeningState extends State<AccountOpening> {
     ),
   );
 
-  void advance() {
+  Future<void> advance() async {
     if (step == 0 && !form.currentState!.validate()) return;
     if (step == 2 && captures < (passport ? 1 : 2)) {
-      setState(() => captures++);
+      final accepted = await open<bool>(
+        context,
+        _PhotoCapture(
+          title: passport
+              ? 'Passeport'
+              : captures == 0
+              ? 'Recto du document'
+              : 'Verso du document',
+        ),
+      );
+      if (mounted && accepted == true) setState(() => captures++);
       return;
     }
     if (step == 2) {
@@ -742,7 +800,8 @@ class _AccountOpeningState extends State<AccountOpening> {
               children: [
                 for (int i = 0; i < 4; i++)
                   Expanded(
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: motionDuration(context),
                       height: 4,
                       margin: const EdgeInsets.only(right: 4),
                       decoration: BoxDecoration(
@@ -772,181 +831,261 @@ class _AccountOpeningState extends State<AccountOpening> {
               ],
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                children: [
-                  Offstage(
-                    offstage: step != 0,
-                    child: Form(
-                      key: form,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          heading('Faisons connaissance'),
-                          const SizedBox(height: 8),
-                          caption(
-                            'Ces informations doivent correspondre à votre pièce d’identité.',
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: field('Prénom', example: 'Ahmed'),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(child: field('Nom', example: 'Benali')),
-                            ],
-                          ),
-                          field(
-                            'Numéro de mobile',
-                            prefix: '🇩🇿   +213   ',
-                            example: '661 23 45 45',
-                            keyboard: TextInputType.phone,
-                            valid: (s) => RegExp(
-                              r'^[567][0-9]{8}$',
-                            ).hasMatch(s.replaceAll(' ', '')),
-                          ),
-                          caption(
-                            'Un code de vérification vous sera envoyé par SMS.',
-                          ),
-                          const SizedBox(height: 14),
-                          field(
-                            'Adresse e-mail',
-                            example: 'ahmed.benali@mail.dz',
-                            keyboard: TextInputType.emailAddress,
-                            valid: (s) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
-                          ),
-                          DropdownButtonFormField<String>(
-                            initialValue: wilaya,
-                            decoration: const InputDecoration(
-                              labelText: 'Wilaya de résidence',
+              child: Reveal(
+                change: (step, captures),
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  children: [
+                    Offstage(
+                      offstage: step != 0,
+                      child: Form(
+                        key: form,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            heading('Faisons connaissance'),
+                            const SizedBox(height: 8),
+                            caption(
+                              'Ces informations doivent correspondre à votre pièce d’identité.',
                             ),
-                            items: [
-                              for (final name in const [
-                                'Alger',
-                                'Oran',
-                                'Constantine',
-                                'Annaba',
-                                'Blida',
-                                'Sétif',
-                                'Tlemcen',
-                                'Béjaïa',
-                                'Tizi Ouzou',
-                                'Batna',
-                              ])
-                                DropdownMenuItem(
-                                  value: name,
-                                  child: Text(name),
-                                ),
-                            ],
-                            onChanged: (value) =>
-                                setState(() => wilaya = value ?? wilaya),
-                          ),
-                          const SizedBox(height: 18),
-                          const Text('Type de compte'),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              for (final (value, label, sub) in const [
-                                (
-                                  false,
-                                  'Compte courant',
-                                  'Opérations du quotidien',
-                                ),
-                                (true, 'Compte épargne', 'Faites fructifier'),
-                              ])
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
                                 Expanded(
-                                  child: Padding(
-                                    padding: EdgeInsets.only(
-                                      right: value ? 0 : 6,
-                                      left: value ? 6 : 0,
-                                    ),
-                                    child: InkWell(
-                                      onTap: () =>
-                                          setState(() => savings = value),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: value == savings
-                                              ? const Color(0xffeef4fa)
-                                              : Colors.white,
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                          border: Border.all(
+                                  child: field('Prénom', example: 'Ahmed'),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: field('Nom', example: 'Benali'),
+                                ),
+                              ],
+                            ),
+                            field(
+                              'Numéro de mobile',
+                              prefix: '🇩🇿   +213   ',
+                              example: '661 23 45 45',
+                              keyboard: TextInputType.phone,
+                              valid: (s) => RegExp(
+                                r'^[567][0-9]{8}$',
+                              ).hasMatch(s.replaceAll(' ', '')),
+                            ),
+                            caption(
+                              'Un code de vérification vous sera envoyé par SMS.',
+                            ),
+                            const SizedBox(height: 14),
+                            field(
+                              'Adresse e-mail',
+                              example: 'ahmed.benali@mail.dz',
+                              keyboard: TextInputType.emailAddress,
+                              valid: (s) =>
+                                  RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
+                            ),
+                            DropdownButtonFormField<String>(
+                              initialValue: wilaya,
+                              decoration: const InputDecoration(
+                                labelText: 'Wilaya de résidence',
+                              ),
+                              items: [
+                                for (final name in const [
+                                  'Alger',
+                                  'Oran',
+                                  'Constantine',
+                                  'Annaba',
+                                  'Blida',
+                                  'Sétif',
+                                  'Tlemcen',
+                                  'Béjaïa',
+                                  'Tizi Ouzou',
+                                  'Batna',
+                                ])
+                                  DropdownMenuItem(
+                                    value: name,
+                                    child: Text(name),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => wilaya = value ?? wilaya),
+                            ),
+                            const SizedBox(height: 18),
+                            const Text('Type de compte'),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                for (final (value, label, sub) in const [
+                                  (
+                                    false,
+                                    'Compte courant',
+                                    'Opérations du quotidien',
+                                  ),
+                                  (true, 'Compte épargne', 'Faites fructifier'),
+                                ])
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        right: value ? 0 : 6,
+                                        left: value ? 6 : 0,
+                                      ),
+                                      child: InkWell(
+                                        onTap: () =>
+                                            setState(() => savings = value),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
                                             color: value == savings
-                                                ? navy
-                                                : const Color(0xffe6ecf3),
+                                                ? const Color(0xffeef4fa)
+                                                : Colors.white,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            border: Border.all(
+                                              color: value == savings
+                                                  ? navy
+                                                  : const Color(0xffe6ecf3),
+                                            ),
                                           ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              label,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 14,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                label,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 14,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              sub,
-                                              style: const TextStyle(
-                                                color: muted,
-                                                fontSize: 11,
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                sub,
+                                                style: const TextStyle(
+                                                  color: muted,
+                                                  fontSize: 11,
+                                                ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
+                            CheckboxListTile(
+                              value: terms,
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              onChanged: (value) =>
+                                  setState(() => terms = value ?? false),
+                              title: const Text(
+                                'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (step == 1) ...[
+                      heading('Vérifiez votre mobile'),
+                      const SizedBox(height: 12),
+                      caption('Démonstration · Utilisez le code 123456.'),
+                      const SizedBox(height: 24),
+                      Stack(
+                        children: [
+                          ExcludeSemantics(
+                            child: Row(
+                              children: [
+                                for (var index = 0; index < 6; index++)
+                                  Expanded(
+                                    child: AnimatedContainer(
+                                      duration: motionDuration(context),
+                                      alignment: Alignment.center,
+                                      height: 56,
+                                      margin: EdgeInsets.only(
+                                        left: index == 0 ? 0 : 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: code.text.length > index
+                                            ? const Color(0xffeef6fc)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color:
+                                              index == code.text.length &&
+                                                  codeFocus.hasFocus
+                                              ? teal
+                                              : const Color(0xffdbe4ec),
+                                        ),
+                                      ),
+                                      child: Reveal(
+                                        change: index < code.text.length
+                                            ? code.text[index]
+                                            : null,
+                                        from: const Offset(0, 5),
+                                        child: Text(
+                                          index < code.text.length
+                                              ? code.text[index]
+                                              : '·',
+                                          style: TextStyle(
+                                            fontSize: 23,
+                                            fontWeight: FontWeight.w700,
+                                            color: index < code.text.length
+                                                ? navy
+                                                : const Color(0xffa5b4c1),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                          CheckboxListTile(
-                            value: terms,
-                            contentPadding: EdgeInsets.zero,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            onChanged: (value) =>
-                                setState(() => terms = value ?? false),
-                            title: const Text(
-                              'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
-                              style: TextStyle(fontSize: 13),
+                          Positioned.fill(
+                            child: TextField(
+                              controller: code,
+                              focusNode: codeFocus,
+                              onTap: () => setState(() {}),
+                              autofillHints: const [AutofillHints.oneTimeCode],
+                              style: const TextStyle(color: Colors.transparent),
+                              showCursor: false,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(6),
+                              ],
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                filled: false,
+                                hintText: 'Code de vérification',
+                                hintStyle: TextStyle(color: Colors.transparent),
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                border: InputBorder.none,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  if (step == 1) ...[
-                    heading('Vérifiez votre mobile'),
-                    const SizedBox(height: 12),
-                    caption('Démonstration · Utilisez le code 123456.'),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: code,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Code de vérification',
+                      if (code.text.length == 6 && code.text != '123456')
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
+                          child: Text(
+                            'Code incorrect. Réessayez.',
+                            style: TextStyle(color: Color(0xffc63737)),
+                          ),
+                        ),
+                    ],
+                    if (step == 2)
+                      DocumentCapture(
+                        captures: captures,
+                        passport: passport,
+                        onSelect: (v) => setState(() {
+                          passport = v;
+                          captures = 0;
+                        }),
                       ),
-                    ),
                   ],
-                  if (step == 2)
-                    DocumentCapture(
-                      captures: captures,
-                      passport: passport,
-                      onSelect: (v) => setState(() {
-                        passport = v;
-                        captures = 0;
-                      }),
-                    ),
-                ],
+                ),
               ),
             ),
             FilledButton(

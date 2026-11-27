@@ -17,7 +17,9 @@ Select an available device, or run `flutter run -d chrome` for web.
 - Select **Commencer** to explore onboarding. The simulated verification code is **123456**. Use fictitious details in the form.
 - The dashboard includes accounts, card controls, searchable transaction history, a profile, and simulated QR payments and transfers.
 
-The app uses local sample data. SMS, document capture, biometrics, QR scanning, and banking operations are simulated.
+The app uses local sample data. Document and selfie buttons open the device camera. You can review a photo, retake it or cancel. Captures are local and do not verify identity. The QR payment screen reads the rear camera or a selected QR image on Android/iOS. The supported demo merchant payload is `BEA-DEMO:EL-AMIR:2500`. You can also tap **Essayer le QR de démo**. Entering the scanner does not create a payment.
+
+Interface icons are from [Flaticon Uicons, Regular Rounded](https://www.flaticon.com/uicons). Credits appear in the demo profile and the license is bundled with the assets.
 
 ## Checks
 
@@ -40,4 +42,4 @@ For a physical device or another computer, substitute the development server’s
 
 FastAPI development authentication must be enabled for the two test identities, `user_a` and `user_b`. The client stores the issued bearer token in secure storage and returns to login on HTTP 401. The wallet reads the server’s DZD balance. KYC uses the server’s permitted next actions to submit allowlisted document and capture fixture references, run verification, and display all five component results. Dossier submission appears only when permitted. The payment form sends amount, currency, recipient reference and verification session ID. It displays the server’s biometric-evidence rejection when authorization is blocked.
 
-Camera capture, biometric login, SMS, QR scanning and transfers in the offline preview are simulations. The connected workflow uses the development endpoints available in the team’s FastAPI source. Live verification requires a reachable server and the backend team’s configured fixtures and models.
+Biometric login, SMS and banking operations in the design preview are simulations. The connected workflow uses the development endpoints available in the team’s FastAPI source. Live verification requires a reachable server and the backend team’s configured fixtures and models.
