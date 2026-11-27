@@ -5,12 +5,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings
-from backend.app.db.session import get_db
-from backend.app.schemas.wallet import WalletResponse
-from backend.app.security.deps import get_current_user, get_settings
-from backend.app.security.users import AuthenticatedUser
-from backend.app.services.wallet_service import get_wallet_view
+from app.core.config import Settings
+from app.db.session import get_db
+from app.schemas.wallet import WalletResponse
+from app.security.deps import get_current_user, get_settings
+from app.security.users import AuthenticatedUser
+from app.services.wallet_service import get_wallet_view
 
 router = APIRouter(prefix="/wallet", tags=["wallet"])
 

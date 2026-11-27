@@ -39,19 +39,21 @@ backend/
 
 > **Note**: Wallet and payments are **simulated** (Decimal `DZD`, no real BEA integration or money movement). Biometric payment authorization is **intentionally blocked** (`BIOMETRIC_VERIFICATION_INSUFFICIENT`) while PAD/liveness is `UNAVAILABLE`/`NOT_IMPLEMENTED`.
 
-## 2. Layer Responsibilities
-- **API Layer (`api/`)**: HTTP routing, request parsing via `schemas/`, dependency injection, HTTP status mapping. No business logic or direct AI model calls.
-- **Service Layer (`services/`)**: Domain rules, transaction atomicity, calling `ai/` through `biometric_service.py`, enforcing server-side verification checks before sensitive actions.
-- **Security (`security/`)**: Password/PIN hashing, JWT/session token issuance and validation, verification-event validation (ensuring a `verification_id` is `PASS`, belongs to the user, is unused/fresh, and was not forged by the client).
-- **Database (`models/`, `database/`)**: Persistence for all core entities.
+## 2. Layer Responsibilities (Actual Implementation)
+- **API Layer (`api/v1/`)**: HTTP routing, request parsing via strict `schemas/` (`extra="forbid"`), JWT dependency injection (`get_current_user()`), and HTTP status mapping. No business logic or direct AI model calls.
+- **Service Layer (`services/`)**: Domain rules, transaction atomicity, calling `ai/` through `backend/app/ai/verification_adapter.py` (`RealAIVerificationAdapter`), enforcing server-side KYC state transitions (`kyc_service.py`), wallet isolation (`wallet_service.py`), payment policy (`payment_policy.py`), atomic debits (`payment_service.py`), and audit logging (`audit_service.py`).
+- **Security (`security/`)**: PyJWT HS256 token issuance/validation (`jwt.py`), `get_current_user()` Bearer dependency (`deps.py`), and `DevUserDirectory` (`users.py`).
+- **Database (`db/`, `models/`, `alembic/`)**: SQLAlchemy 2.x + Alembic persistence (`0001..0004`).
 
-## 3. Core Database Entities (PDF Section 19)
-1. `users`: `id`, `phone`, `name`, `pin_hash`, `status`
-2. `kyc_dossiers`: `id`, `user_id`, `status`, `document_status`, `verification_id`
-3. `biometric_templates`: `id`, `user_id`, `embedding`, `model_version`, `created_at`
-4. `verification_events`: `id`, `user_id`, `similarity_score`, `liveness_score`, `quality_score`, `decision`, `model_version`, `timestamp`
-5. `wallets`: `id`, `user_id`, `balance`
-6. `transactions`: `id`, `wallet_id`, `merchant`, `amount`, `status`, `authorization_method`, `timestamp`
+## 3. Database Entities (Implemented vs. Planned)
+### Implemented (`backend/app/models/`, Alembic `0001..0004`)
+1. `kyc_sessions`: `id`, `owner_user_id`, `applicant_ref`, `state`, `document_metadata`, `capture_metadata`, `verification_result`, `dossier_id`, `payment_consumed_at`, `payment_consumed_by_payment_id`, `notes`, `created_at`, `updated_at`, `expires_at`
+2. `audit_events`: `id`, `session_id` (nullable), `actor_user_id`, `resource_type`, `resource_id`, `event_type`, `from_state`, `to_state`, `details`, `created_at`
+3. `wallets`: `id`, `owner_user_id` (unique), `currency`, `balance` (`Numeric(14, 2)`, `balance >= 0`), `status`, `created_at`, `updated_at`
+4. `payments`: `id`, `payer_user_id`, `wallet_id`, `amount` (`Numeric(14, 2)`), `currency`, `recipient_reference`, `status`, `authorization_method`, `verification_session_id`, `failure_reason`, `created_at`, `authorized_at`
+
+### Planned / Not Yet Implemented (PDF Section 19)
+- `users`, `kyc_dossiers` (separate table), `biometric_templates`, `verification_events` (dedicated table; currently verification results are stored on `kyc_sessions.verification_result` and logged in `audit_events`), and `transactions` (superseded in prototype by `payments`).
 
 ## 4. Simulated Banking Services
 Per hackathon scope (PDF Sec 26), banking operations (wallet balance, merchant QR payments) are **simulated locally** in the backend database. There is no real BEA core banking integration and no real money movement.

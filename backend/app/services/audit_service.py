@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.audit_event import AuditEvent
+from app.models.audit_event import AuditEvent
 
 
 def record_audit_event(

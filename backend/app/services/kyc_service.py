@@ -7,16 +7,16 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.ai.verification_adapter import VerificationAdapter
-from backend.app.core.config import settings
-from backend.app.core.errors import (
+from app.ai.verification_adapter import VerificationAdapter
+from app.core.config import Settings, settings as default_settings
+from app.core.errors import (
     ForbiddenError,
     InvalidTransitionError,
     SessionExpiredError,
     SessionNotFoundError,
 )
-from backend.app.models.kyc_session import KYCSession, KYCState
-from backend.app.schemas.kyc import (
+from app.models.kyc_session import KYCSession, KYCState
+from app.schemas.kyc import (
     CreateSessionRequest,
     KYCSessionResponse,
     SubmitCapturesRequest,
@@ -24,7 +24,7 @@ from backend.app.schemas.kyc import (
     SubmitDossierRequest,
     SubmitDossierResponse,
 )
-from backend.app.services.audit_service import record_audit_event
+from app.services.audit_service import record_audit_event
 
 PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.CREATED.value: ["submit_documents"],
@@ -105,6 +105,7 @@ def create_session(
     db: Session,
     payload: CreateSessionRequest,
     owner_user_id: str,
+    cfg: Settings = default_settings,
 ) -> KYCSessionResponse:
     now = _utcnow()
     session = KYCSession(
@@ -114,7 +115,7 @@ def create_session(
         state=KYCState.CREATED.value,
         created_at=now,
         updated_at=now,
-        expires_at=now + timedelta(minutes=settings.kyc_session_ttl_minutes),
+        expires_at=now + timedelta(minutes=cfg.kyc_session_ttl_minutes),
     )
     db.add(session)
     db.flush()

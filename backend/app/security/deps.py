@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from backend.app.core.config import Settings, settings as default_settings
-from backend.app.security.jwt import TokenValidationError, decode_access_token
-from backend.app.security.users import AuthenticatedUser
+from app.core.config import Settings, settings as default_settings
+from app.security.jwt import TokenValidationError, decode_access_token
+from app.security.users import AuthenticatedUser
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 

@@ -9,13 +9,13 @@ from decimal import Decimal
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.app.api.v1.payments import get_payment_policy
-from backend.app.core.config import Settings
-from backend.app.models.audit_event import AuditEvent
-from backend.app.models.kyc_session import KYCSession
-from backend.app.models.payment import Payment
-from backend.app.models.wallet import Wallet
-from backend.app.services.payment_policy import PolicyDecision
+from app.api.v1.payments import get_payment_policy
+from app.core.config import Settings
+from app.models.audit_event import AuditEvent
+from app.models.kyc_session import KYCSession
+from app.models.payment import Payment
+from app.models.wallet import Wallet
+from app.services.payment_policy import PolicyDecision
 
 
 class _TestEligiblePolicy:
@@ -226,5 +226,147 @@ def test_atomic_debit_insufficient_balance_and_double_spend_protection(
     with db_session_factory() as db:
         auth_payments = db.scalars(
             select(Payment).where(Payment.payer_user_id == "user_a", Payment.status == "AUTHORIZED")
+        ).all()
+        assert len(auth_payments) == 1
+
+
+def test_verification_session_replay_protection_and_non_consumption_rules(
+    client: TestClient, db_session_factory, auth_headers_a, auth_headers_b
+) -> None:
+    # 1. Default policy rejection (BIOMETRIC_VERIFICATION_INSUFFICIENT) does NOT consume session
+    sid_1 = _create_verified_session(client, auth_headers_a)
+    r_blocked = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "100.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_01",
+            "verification_session_id": sid_1,
+        },
+        headers=auth_headers_a,
+    )
+    assert r_blocked.status_code == 409
+    assert r_blocked.json()["error"]["code"] == "BIOMETRIC_VERIFICATION_INSUFFICIENT"
+    with db_session_factory() as db:
+        row = db.get(KYCSession, sid_1)
+        assert row is not None and row.payment_consumed_at is None
+
+    # Enable test-only eligible policy to exercise consumption & replay paths
+    client.app.dependency_overrides[get_payment_policy] = lambda: _TestEligiblePolicy()
+
+    # 2. Cross-user attempt does NOT consume owner's session
+    r_cross = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "100.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_01",
+            "verification_session_id": sid_1,
+        },
+        headers=auth_headers_b,
+    )
+    assert r_cross.status_code == 403
+    with db_session_factory() as db:
+        row = db.get(KYCSession, sid_1)
+        assert row is not None and row.payment_consumed_at is None
+
+    # 3. Insufficient balance does NOT consume the verification session
+    r_insuff = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "50000.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_01",
+            "verification_session_id": sid_1,
+        },
+        headers=auth_headers_a,
+    )
+    assert r_insuff.status_code == 409
+    assert r_insuff.json()["error"]["code"] == "INSUFFICIENT_BALANCE"
+    assert client.get("/api/v1/wallet", headers=auth_headers_a).json()["balance"] == "10000.00"
+    with db_session_factory() as db:
+        row = db.get(KYCSession, sid_1)
+        assert row is not None and row.payment_consumed_at is None
+
+    # 4. First valid payment consumes sid_1; second payment with sid_1 is rejected as replay
+    r_ok = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "250.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_01",
+            "verification_session_id": sid_1,
+        },
+        headers=auth_headers_a,
+    )
+    assert r_ok.status_code == 200
+    pay_id = r_ok.json()["payment_id"]
+    assert client.get("/api/v1/wallet", headers=auth_headers_a).json()["balance"] == "9750.00"
+    with db_session_factory() as db:
+        row = db.get(KYCSession, sid_1)
+        assert row is not None and row.payment_consumed_at is not None
+        assert row.payment_consumed_by_payment_id == pay_id
+
+    r_replay = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "100.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_01",
+            "verification_session_id": sid_1,
+        },
+        headers=auth_headers_a,
+    )
+    assert r_replay.status_code == 409
+    assert r_replay.json()["error"]["code"] == "VERIFICATION_SESSION_ALREADY_CONSUMED"
+    assert client.get("/api/v1/wallet", headers=auth_headers_a).json()["balance"] == "9750.00"
+    with db_session_factory() as db:
+        events = db.scalars(select(AuditEvent).where(AuditEvent.session_id == sid_1)).all()
+        assert any(e.event_type == "PAYMENT_VERIFICATION_REPLAY_BLOCKED" for e in events)
+
+    # 5. A fresh verification session (sid_2) remains independently usable
+    sid_2 = _create_verified_session(client, auth_headers_a)
+    r_ok_2 = client.post(
+        "/api/v1/payments/authorize",
+        json={
+            "amount": "150.00",
+            "currency": "DZD",
+            "recipient_reference": "merchant_demo_02",
+            "verification_session_id": sid_2,
+        },
+        headers=auth_headers_a,
+    )
+    assert r_ok_2.status_code == 200
+    assert client.get("/api/v1/wallet", headers=auth_headers_a).json()["balance"] == "9600.00"
+
+
+def test_concurrent_replay_same_session_with_sufficient_balance_allows_only_one(
+    client: TestClient, db_session_factory, auth_headers_a
+) -> None:
+    client.app.dependency_overrides[get_payment_policy] = lambda: _TestEligiblePolicy()
+    sid = _create_verified_session(client, auth_headers_a)
+
+    # Balance 10000.00 is plenty for both 100.00 payments; only replay protection stops the second
+    def attempt_pay() -> int:
+        res = client.post(
+            "/api/v1/payments/authorize",
+            json={
+                "amount": "100.00",
+                "currency": "DZD",
+                "recipient_reference": "merchant_demo_01",
+                "verification_session_id": sid,
+            },
+            headers=auth_headers_a,
+        )
+        return res.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda _: attempt_pay(), range(2)))
+
+    assert sorted(statuses) == [200, 409]
+    assert client.get("/api/v1/wallet", headers=auth_headers_a).json()["balance"] == "9900.00"
+    with db_session_factory() as db:
+        auth_payments = db.scalars(
+            select(Payment).where(Payment.verification_session_id == sid, Payment.status == "AUTHORIZED")
         ).all()
         assert len(auth_payments) == 1

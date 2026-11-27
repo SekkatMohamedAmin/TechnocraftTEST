@@ -91,3 +91,20 @@
 - Added `Wallet` and `Payment` ORM models (`Numeric(14, 2)` Decimal, non-negative balance constraint) and Alembic migration `0003_wallet_and_payments.py` (making `audit_events.session_id` nullable with `actor_user_id`, `resource_type`, `resource_id`).
 - Implemented `wallet_service.py`, `payment_policy.py` (`DefaultPaymentAuthorizationPolicy` with ownership, freshness, and authoritative biometric gate), `payment_service.py` (atomic single-transaction debit + `with_for_update()` + conditional `WHERE balance >= amount`), `GET /api/v1/wallet`, and `POST /api/v1/payments/authorize`.
 - Added `backend/tests/test_wallet_and_payments.py` covering auth, wallet isolation, Decimal validation, forgery rejection, cross-user session ownership (`403`), freshness (`409`), high-similarity biometric payment blocking (`409 BIOMETRIC_VERIFICATION_INSUFFICIENT`), and concurrent double-spend protection (`ThreadPoolExecutor`).
+
+## 2026-11-27 — Task 3E-A Complete (API Contract Reconciliation & Flutter Integration Readiness)
+- Audited live FastAPI `app.openapi()` (`3.1.0`), routers, Pydantic v2 schemas, Alembic migrations (`0001..0003`), and `ai/` module against all repository docs.
+- Rewrote `docs/API_CONTRACT.md` to match the 10 implemented endpoints, exact `extra="forbid"` request/response schemas, `KYCState` transitions, fixture-only limitations, nested `VerificationOutcomeResponse`, simulated `DZD` wallet/payment `409` behavior, and Flutter LAN/emulator integration guide.
+- Reconciled `docs/BACKEND_DESIGN.md`, `backend/README.md`, `README.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, and `project_memory/` (`CURRENT_STATE.md`, `TECHNICAL_CONTEXT.md`, `NEXT_ACTIONS.md`, `KNOWN_ISSUES.md`).
+- Added `backend/tests/test_api_contract.py` to verify OpenAPI routes, strict `additionalProperties: false` request schemas, response fields, and `KYCState` enum against `docs/API_CONTRACT.md`.
+
+## 2026-11-27 — Task 3E-B Complete (Security Hardening & Migration Verification)
+- Implemented one-time verification session replay protection (`DEC-014`, Alembic `0004_payment_replay_protection`): added `payment_consumed_at` and `payment_consumed_by_payment_id` to `KYCSession`, rejected consumed sessions (`409 VERIFICATION_SESSION_ALREADY_CONSUMED`) in `DefaultPaymentAuthorizationPolicy`, and atomically claimed the session inside `authorize_payment()` so insufficient-balance/rejected attempts roll back without consuming the session.
+- Added `backend/tests/test_migrations.py` verifying isolated `alembic upgrade head` (`0004`), schema/FK/index/check-constraint integrity, and `downgrade("base")` → `upgrade("head")` roundtrip without touching `backend/bea_kyc.db`.
+- Fixed `kyc_service.create_session()` / `api/v1/kyc.py` to use injected `cfg: Settings = Depends(get_settings)` and added custom TTL regression test in `test_kyc_api.py`.
+- Verified `26 passed` in `backend/tests/` and `pip check` clean.
+
+## 2026-11-27 — Fix: Standardized Backend Imports to `app.*`
+- Replaced `backend.app.*` imports with `app.*` across 28 files in `backend/app/`, `backend/alembic/env.py`, and `backend/tests/`.
+- Added `backend/.venv/Lib/site-packages/bea_paths.pth` (`..\..\..\..` and `..\..\..`) so standalone `ai.*` and `app.*` resolve cleanly from `backend/` or repo root without `sys.path` manipulation.
+- Verified `.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000` from `backend/`, `/health` (`200`), `/docs` (`200`), `/openapi.json` (10 routes), `pytest` (`26 passed`), and `pip check`.

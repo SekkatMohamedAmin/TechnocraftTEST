@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Protocol
 
-from backend.app.core.config import Settings, settings as default_settings
-from backend.app.models.kyc_session import KYCSession, KYCState
+from app.core.config import Settings, settings as default_settings
+from app.models.kyc_session import KYCSession, KYCState
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,14 @@ class DefaultPaymentAuthorizationPolicy:
                 reason="VERIFICATION_OWNERSHIP_VIOLATION",
                 http_status=403,
                 audit_event_type="PAYMENT_VERIFICATION_OWNERSHIP_VIOLATION",
+            )
+
+        if session.payment_consumed_at is not None:
+            return PolicyDecision(
+                authorized=False,
+                reason="VERIFICATION_SESSION_ALREADY_CONSUMED",
+                http_status=409,
+                audit_event_type="PAYMENT_VERIFICATION_REPLAY_BLOCKED",
             )
 
         now = datetime.now(timezone.utc)

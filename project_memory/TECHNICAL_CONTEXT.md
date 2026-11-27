@@ -6,8 +6,8 @@
 - **CPU Execution Rules**: Sequential inference first (avoid excessive parallel workers), benchmark `320x320` and `640x640`, separate init time from warm-up avg/p95 latency, sample frames for video liveness, test small batches locally and use **Kaggle CPU** for larger evaluations. Do not assume real-time performance until measured.
 - **Optional Experiment Compute**: Kaggle Jupyter Notebooks (CPU-first fallback for larger evaluations; GPU optional for heavy experiments only, never a runtime dependency of the final app).
 - **Workspace**: `c:\Users\btwist\Documents\bea`
-- **Git Branch**: `main` (tracking `origin/main`)
-- **Installed Python**: `3.14.4` (`C:\Users\btwist\AppData\Local\Python\pythoncore-3.14-64\python.exe`, `C:\Python314\python.exe`). **Python 3.11 / 3.12 are NOT installed yet.**
+- **Git Branch**: `feature/backend-ai` (tracking `origin/feature/backend-ai`; Flutter dev works on `feature/flutter-app`)
+- **Installed Python**: Global `3.14.4` plus isolated `ai/.venv` and `backend/.venv` on **Python `3.12.10`** (`pip check` clean on both).
 - **Package Tools**: `winget v1.29.380` available; `uv` not installed.
 - **Flutter**: `3.47.0` (`channel stable`), **Dart**: `3.13.0`
 

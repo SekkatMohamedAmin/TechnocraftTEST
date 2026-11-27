@@ -7,9 +7,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from backend.app.ai.fixture_registry import FixtureRegistry
-from backend.app.ai.verification_adapter import RealAIVerificationAdapter
-from backend.app.api.v1.kyc import get_verification_adapter
+from app.ai.fixture_registry import FixtureRegistry
+from app.ai.verification_adapter import RealAIVerificationAdapter
+from app.api.v1.kyc import get_verification_adapter
 
 
 def _run_verify_flow(client, headers: dict[str, str], front_ref: str, selfie_ref: str) -> dict:
@@ -66,8 +66,9 @@ def test_real_ai_edge_cases_with_controlled_temp_fixtures(client, auth_headers_a
     cv2.imwrite(str(tmp_path / "no_face.jpg"), blank)
     (tmp_path / "corrupt.jpg").write_bytes(b"not-an-image")
 
-    a1 = cv2.imread("data/synthetic/person_a_1.jpg")
-    b1 = cv2.imread("data/synthetic/person_b_1.jpg")
+    repo_root = Path(__file__).resolve().parents[2]
+    a1 = cv2.imread(str(repo_root / "data" / "synthetic" / "person_a_1.jpg"))
+    b1 = cv2.imread(str(repo_root / "data" / "synthetic" / "person_b_1.jpg"))
     assert a1 is not None and b1 is not None
     multi = np.hstack([cv2.resize(a1, (360, 480)), cv2.resize(b1, (240, 480))])
     cv2.imwrite(str(tmp_path / "multi_face.jpg"), multi)

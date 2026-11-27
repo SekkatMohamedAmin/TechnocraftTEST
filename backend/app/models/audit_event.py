@@ -8,7 +8,7 @@ from typing import Any, Optional
 from sqlalchemy import JSON, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.app.db.base import Base
+from app.db.base import Base
 
 
 def _utcnow() -> datetime:

@@ -98,3 +98,10 @@
   3. Include a reproducible CPU benchmark (`ai/evaluation/benchmark_cpu.py`) measuring model load time, inference latency, processing time per image, and RAM usage before considering GPU acceleration (including for liveness/video).
   4. Require explicit user approval after compatibility checks before installing Python 3.12, packages, or model weights.
 - **Alternatives Considered**: Requiring local GPU/CUDA or `onnxruntime-gpu` by default (rejected due to hardware constraints and unnecessary complexity).
+
+## DEC-014 — One-Time Verification Session Consumption for Payment Authorization
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (Task 3E-B Security Hardening)
+- **Context**: A biometric verification session (`verification_session_id`) could otherwise be replayed for multiple payments within the 10-minute freshness window once `BIOMETRIC_APPROVED` is enabled.
+- **Decision**: Persist `payment_consumed_at` and `payment_consumed_by_payment_id` on `kyc_sessions` (Alembic `0004_payment_replay_protection`). Enforce `payment_consumed_at is None` in `DefaultPaymentAuthorizationPolicy`, and atomically claim the session (`UPDATE kyc_sessions SET ... WHERE id = ... AND payment_consumed_at IS NULL`) inside the same transaction as the wallet debit so rejected or insufficient-balance attempts roll back without consuming the session.
+- **Alternatives Considered**: Creating a separate `consumed_verifications` table (rejected as unnecessary schema complexity for a single-session 1:1 consumption rule).

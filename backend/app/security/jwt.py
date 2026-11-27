@@ -8,7 +8,7 @@ from typing import Any
 import jwt
 from jwt import InvalidTokenError
 
-from backend.app.core.config import Settings, settings as default_settings
+from app.core.config import Settings, settings as default_settings
 
 _ISSUER = "bea-kyc-backend"
 

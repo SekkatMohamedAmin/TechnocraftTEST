@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from backend.app.core.config import Settings
-from backend.app.schemas.auth import DevLoginRequest, TokenResponse
-from backend.app.security.deps import get_settings
-from backend.app.security.jwt import create_access_token
-from backend.app.security.users import DevUserDirectory, UserDirectory
+from app.core.config import Settings
+from app.schemas.auth import DevLoginRequest, TokenResponse
+from app.security.deps import get_settings
+from app.security.jwt import create_access_token
+from app.security.users import DevUserDirectory, UserDirectory
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

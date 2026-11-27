@@ -1,0 +1,121 @@
+"""Lightweight automated verification that FastAPI OpenAPI matches docs/API_CONTRACT.md."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.main import app
+from app.models.kyc_session import KYCState
+from app.schemas.kyc import VerificationOutcomeResponse
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_openapi_routes_match_documented_contract() -> None:
+    spec = app.openapi()
+    actual_routes = {
+        (method.upper(), path)
+        for path, methods in spec["paths"].items()
+        for method in methods.keys()
+        if method.lower() in {"get", "post", "put", "patch", "delete"}
+    }
+
+    expected_routes = {
+        ("GET", "/health"),
+        ("POST", "/api/v1/auth/dev-login"),
+        ("POST", "/api/v1/kyc/sessions"),
+        ("GET", "/api/v1/kyc/sessions/{session_id}"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/documents"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/captures"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/biometric/verify"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/submit"),
+        ("GET", "/api/v1/wallet"),
+        ("POST", "/api/v1/payments/authorize"),
+    }
+    assert actual_routes == expected_routes
+
+    contract_text = (_REPO_ROOT / "docs" / "API_CONTRACT.md").read_text(encoding="utf-8")
+    for _, path in expected_routes:
+        assert path in contract_text
+
+
+def test_strict_request_and_response_schemas_match_contract() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+
+    strict_request_fields = {
+        "DevLoginRequest": ({"user_id"}, {"user_id"}),
+        "CreateSessionRequest": ({"applicant_ref"}, set()),
+        "SubmitDocumentsRequest": (
+            {"document_type", "front_fixture_ref", "back_fixture_ref", "document_country"},
+            {"document_type", "front_fixture_ref", "back_fixture_ref"},
+        ),
+        "SubmitCapturesRequest": (
+            {"selfie_with_id_ref", "live_video_ref", "video_duration_seconds", "capture_source"},
+            {"selfie_with_id_ref", "live_video_ref", "video_duration_seconds"},
+        ),
+        "SubmitDossierRequest": ({"personal_information"}, set()),
+        "PaymentAuthorizeRequest": (
+            {"amount", "currency", "recipient_reference", "verification_session_id"},
+            {"amount", "currency", "recipient_reference", "verification_session_id"},
+        ),
+    }
+
+    for name, (expected_props, expected_required) in strict_request_fields.items():
+        schema = schemas[name]
+        assert schema.get("additionalProperties") is False, f"{name} must forbid extra fields"
+        assert set(schema["properties"].keys()) == expected_props
+        assert set(schema.get("required", [])) == expected_required
+
+    assert set(schemas["TokenResponse"]["properties"].keys()) == {
+        "access_token",
+        "token_type",
+        "expires_in",
+        "user_id",
+    }
+    assert set(schemas["WalletResponse"]["properties"].keys()) == {"currency", "balance", "status"}
+    assert set(schemas["PaymentAuthorizeResponse"]["properties"].keys()) == {
+        "payment_id",
+        "status",
+        "reason",
+        "amount",
+        "currency",
+        "recipient_reference",
+        "authorized_at",
+    }
+    assert set(schemas["KYCSessionResponse"]["properties"].keys()) == {
+        "session_id",
+        "owner_user_id",
+        "state",
+        "applicant_ref",
+        "created_at",
+        "updated_at",
+        "expires_at",
+        "permitted_next_actions",
+        "document_metadata",
+        "capture_metadata",
+        "verification_result",
+        "dossier_id",
+    }
+    outcome_schema = VerificationOutcomeResponse.model_json_schema()
+    assert set(outcome_schema["properties"].keys()) == {
+        "verification_id",
+        "overall_status",
+        "face_detection",
+        "image_quality",
+        "identity_similarity",
+        "passive_anti_spoofing",
+        "temporal_liveness",
+        "reason",
+        "ai_latency_ms",
+        "executed_at",
+    }
+    assert {s.value for s in KYCState} == {
+        "CREATED",
+        "DOCUMENTS_SUBMITTED",
+        "BIOMETRIC_PENDING",
+        "BIOMETRIC_APPROVED",
+        "BIOMETRIC_REJECTED",
+        "MANUAL_REVIEW",
+        "SUBMITTED",
+        "EXPIRED",
+    }

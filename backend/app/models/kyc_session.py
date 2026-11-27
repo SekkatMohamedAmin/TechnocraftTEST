@@ -9,7 +9,7 @@ from typing import Any, Optional
 from sqlalchemy import JSON, DateTime, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.app.db.base import Base
+from app.db.base import Base
 
 
 class KYCState(str, Enum):
@@ -40,6 +40,8 @@ class KYCSession(Base):
     capture_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     verification_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    payment_consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_consumed_by_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(

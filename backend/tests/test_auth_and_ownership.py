@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 import jwt
 from sqlalchemy import select
 
-from backend.app.core.config import Settings
-from backend.app.db.session import get_db
-from backend.app.main import create_app
-from backend.app.models.audit_event import AuditEvent
-from backend.app.security.jwt import create_access_token
+from app.core.config import Settings
+from app.db.session import get_db
+from app.main import create_app
+from app.models.audit_event import AuditEvent
+from app.security.jwt import create_access_token
 
 
 def test_authentication_rejects_missing_malformed_bad_sig_and_expired(

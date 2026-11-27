@@ -5,9 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from backend.app.ai.verification_adapter import VerificationAdapter
-from backend.app.db.session import get_db
-from backend.app.schemas.kyc import (
+from app.ai.verification_adapter import VerificationAdapter
+from app.core.config import Settings
+from app.db.session import get_db
+from app.schemas.kyc import (
     CreateSessionRequest,
     KYCSessionResponse,
     SubmitCapturesRequest,
@@ -15,9 +16,9 @@ from backend.app.schemas.kyc import (
     SubmitDossierRequest,
     SubmitDossierResponse,
 )
-from backend.app.security.deps import get_current_user
-from backend.app.security.users import AuthenticatedUser
-from backend.app.services import kyc_service
+from app.security.deps import get_current_user, get_settings
+from app.security.users import AuthenticatedUser
+from app.services import kyc_service
 
 router = APIRouter(prefix="/kyc", tags=["kyc"])
 
@@ -31,8 +32,9 @@ def create_kyc_session(
     payload: CreateSessionRequest,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
-    return kyc_service.create_session(db, payload, owner_user_id=current_user.user_id)
+    return kyc_service.create_session(db, payload, owner_user_id=current_user.user_id, cfg=cfg)
 
 
 @router.get("/sessions/{session_id}", response_model=KYCSessionResponse)

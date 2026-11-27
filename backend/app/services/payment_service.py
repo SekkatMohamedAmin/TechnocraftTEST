@@ -9,15 +9,15 @@ from decimal import Decimal
 from sqlalchemy import and_, select, update
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings, settings as default_settings
-from backend.app.core.errors import BackendError
-from backend.app.models.kyc_session import KYCSession
-from backend.app.models.payment import Payment, PaymentStatus
-from backend.app.models.wallet import Wallet
-from backend.app.schemas.wallet import PaymentAuthorizeRequest, PaymentAuthorizeResponse
-from backend.app.services.audit_service import record_audit_event
-from backend.app.services.payment_policy import PaymentAuthorizationPolicy
-from backend.app.services.wallet_service import get_or_create_wallet
+from app.core.config import Settings, settings as default_settings
+from app.core.errors import BackendError
+from app.models.kyc_session import KYCSession
+from app.models.payment import Payment, PaymentStatus
+from app.models.wallet import Wallet
+from app.schemas.wallet import PaymentAuthorizeRequest, PaymentAuthorizeResponse
+from app.services.audit_service import record_audit_event
+from app.services.payment_policy import PaymentAuthorizationPolicy
+from app.services.wallet_service import get_or_create_wallet
 
 
 def authorize_payment(
@@ -85,7 +85,44 @@ def authorize_payment(
         db.commit()
         raise BackendError(decision.reason, f"Payment authorization rejected: {decision.reason}.", decision.http_status)
 
-    # Atomic single-transaction debit: lock row (PostgreSQL) + conditional balance >= amount update (SQLite & PG)
+    # Atomic single-transaction consumption + debit:
+    # 1. Atomically claim verification session (one-time use)
+    assert session is not None
+    consume_stmt = (
+        update(KYCSession)
+        .where(
+            and_(
+                KYCSession.id == session.id,
+                KYCSession.owner_user_id == actor_user_id,
+                KYCSession.payment_consumed_at.is_(None),
+            )
+        )
+        .values(
+            payment_consumed_at=now,
+            payment_consumed_by_payment_id=payment_id,
+            updated_at=now,
+        )
+    )
+    consume_res = db.execute(consume_stmt)
+    if consume_res.rowcount != 1:
+        db.rollback()
+        record_audit_event(
+            db,
+            session_id=session.id,
+            event_type="PAYMENT_VERIFICATION_REPLAY_BLOCKED",
+            actor_user_id=actor_user_id,
+            resource_type="payment",
+            resource_id=payment_id,
+            details={"reason": "VERIFICATION_SESSION_ALREADY_CONSUMED"},
+        )
+        db.commit()
+        raise BackendError(
+            "VERIFICATION_SESSION_ALREADY_CONSUMED",
+            "Payment authorization rejected: VERIFICATION_SESSION_ALREADY_CONSUMED.",
+            409,
+        )
+
+    # 2. Lock wallet row (PostgreSQL) + conditional balance >= amount update (SQLite & PG)
     locked_wallet = db.scalar(
         select(Wallet).where(Wallet.id == wallet.id).with_for_update()
     )

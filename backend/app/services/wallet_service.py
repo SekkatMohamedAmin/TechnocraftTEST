@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings, settings as default_settings
-from backend.app.models.wallet import Wallet
-from backend.app.schemas.wallet import WalletResponse
+from app.core.config import Settings, settings as default_settings
+from app.models.wallet import Wallet
+from app.schemas.wallet import WalletResponse
 
 
 def get_or_create_wallet(

@@ -7,10 +7,10 @@ import uuid
 
 from sqlalchemy import select
 
-from backend.app.api.v1.kyc import get_verification_adapter
-from backend.app.models.audit_event import AuditEvent
-from backend.app.models.kyc_session import KYCSession
-from backend.app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
+from app.api.v1.kyc import get_verification_adapter
+from app.models.audit_event import AuditEvent
+from app.models.kyc_session import KYCSession
+from app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
 
 
 class _FakeApprovedAdapter:
@@ -206,3 +206,35 @@ def test_session_expiration(client, db_session_factory, auth_headers_a) -> None:
     )
     assert mut_res.status_code == 410
     assert mut_res.json()["error"]["code"] == "SESSION_EXPIRED"
+
+
+def test_custom_injected_kyc_session_ttl_is_respected(db_session_factory) -> None:
+    from fastapi.testclient import TestClient
+    from app.core.config import Settings
+    from app.db.session import get_db
+    from app.main import create_app
+
+    custom_cfg = Settings(
+        app_env="development",
+        dev_auth_enabled=True,
+        jwt_secret_key="test-only-ephemeral-signing-key-32bytes!",
+        kyc_session_ttl_minutes=5,
+    )
+    custom_app = create_app(cfg=custom_cfg)
+
+    def override_db():
+        db = db_session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    custom_app.dependency_overrides[get_db] = override_db
+    with TestClient(custom_app) as c:
+        tok = c.post("/api/v1/auth/dev-login", json={"user_id": "user_a"}).json()["access_token"]
+        res = c.post("/api/v1/kyc/sessions", json={}, headers={"Authorization": f"Bearer {tok}"})
+        assert res.status_code == 201
+        body = res.json()
+        created = datetime.fromisoformat(body["created_at"])
+        expires = datetime.fromisoformat(body["expires_at"])
+        assert expires - created == timedelta(minutes=5)

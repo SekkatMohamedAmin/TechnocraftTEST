@@ -5,12 +5,12 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from backend.app.ai.verification_adapter import RealAIVerificationAdapter
-from backend.app.api.router import api_router
-from backend.app.core.config import Settings, settings as default_settings
-from backend.app.core.errors import BackendError
-from backend.app.security.users import DevUserDirectory
-from backend.app.services.payment_policy import DefaultPaymentAuthorizationPolicy
+from app.ai.verification_adapter import RealAIVerificationAdapter
+from app.api.router import api_router
+from app.core.config import Settings, settings as default_settings
+from app.core.errors import BackendError
+from app.security.users import DevUserDirectory
+from app.services.payment_policy import DefaultPaymentAuthorizationPolicy
 
 
 def create_app(cfg: Settings | None = None) -> FastAPI:

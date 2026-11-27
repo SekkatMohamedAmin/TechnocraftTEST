@@ -20,9 +20,9 @@ from ai.detection.face_detector import FaceDetector
 from ai.pipeline.match_experiment import match_image_pair
 from ai.quality.quality_assessor import QualityAssessor
 from ai.recognition.face_recognizer import FaceRecognizer
-from backend.app.ai.fixture_registry import FixtureError, FixtureRegistry
-from backend.app.core.config import settings
-from backend.app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
+from app.ai.fixture_registry import FixtureError, FixtureRegistry
+from app.core.config import settings
+from app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
 
 logger = logging.getLogger(__name__)
 

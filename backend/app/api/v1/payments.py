@@ -5,13 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings
-from backend.app.db.session import get_db
-from backend.app.schemas.wallet import PaymentAuthorizeRequest, PaymentAuthorizeResponse
-from backend.app.security.deps import get_current_user, get_settings
-from backend.app.security.users import AuthenticatedUser
-from backend.app.services.payment_policy import PaymentAuthorizationPolicy
-from backend.app.services.payment_service import authorize_payment
+from app.core.config import Settings
+from app.db.session import get_db
+from app.schemas.wallet import PaymentAuthorizeRequest, PaymentAuthorizeResponse
+from app.security.deps import get_current_user, get_settings
+from app.security.users import AuthenticatedUser
+from app.services.payment_policy import PaymentAuthorizationPolicy
+from app.services.payment_service import authorize_payment
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 

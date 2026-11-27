@@ -20,10 +20,10 @@ bea/
 │   └── TECHNOCRAFT ENSIA × BEA.pdf  # Source specification & development plan
 ├── docs/                       # Architecture, requirements, API contracts & decisions
 ├── project_memory/             # Persistent cross-session agent memory
-├── ai/                         # (Planned) Standalone AI biometric pipeline & evaluation
-├── backend/                    # (Planned) Modular FastAPI backend & persistence
-├── mobile/flutter_app/         # (Planned) Flutter mobile application
-└── data/synthetic/             # (Planned) Authorized synthetic/public test fixtures
+├── ai/                         # Standalone AI biometric pipeline, liveness framework & evaluation
+├── backend/                    # Modular FastAPI backend, Alembic migrations & pytest suite
+├── mobile/flutter_app/         # (Planned — feature/flutter-app) Flutter mobile application
+└── data/synthetic/             # Authorized MIT-licensed public test portraits (3 images)
 ```
 
 ## Key Documentation
