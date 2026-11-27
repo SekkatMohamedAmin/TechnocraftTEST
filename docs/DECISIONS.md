@@ -142,3 +142,68 @@
   - Sign-in is still `dev-login`; there is no real registration, PIN or biometric login.
   - Uploaded ID images are real personal biometric data: use synthetic or consented documents only.
 - **Alternatives Considered**: reusing the KYC session for one payment right after onboarding (rejected: only one payment per onboarding); keeping fixture documents (rejected by the user).
+
+## DEC-018 — MiniFASNet Passive Anti-Spoofing Accepted for Demo Use Only
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (user decision; partially supersedes the KI-08 HOLD in docs/LIVENESS_RESEARCH.md §7 for the hackathon demo only)
+- **Context**: Spec §8.3/§11 needs a numeric liveness score; the head-turn challenge alone is pass/fail and replayable.
+- **Decision**:
+  - Use the MiniFASNetV2 (crop ×2.7) + MiniFASNetV1SE (crop ×4.0) ONNX exports from `yakhyo/face-anti-spoofing` (release `weights`). Sizes and SHA-256 are recorded in `ai/README.md`.
+  - They run on CPU through OpenCV DNN, so no new dependency is added.
+  - Preprocessing follows the reference implementation: 80×80 raw BGR, softmax, class 1 = live.
+  - The two models are averaged, and the median is taken over up to 5 frontal challenge frames.
+- **Limitations**:
+  - Weight provenance and training data are undocumented, so this is **not** for commercial use.
+  - It is not validated on our population or capture conditions, and the 0.5 threshold is uncalibrated.
+  - No spoof dataset has been run yet (APCER/BPCER unknown).
+  - It does not defeat 3D masks, deepfakes or camera injection.
+  - If the weights are missing, every liveness decision fails closed (RETRY / `PAD_UNAVAILABLE`).
+- **Alternatives Considered**: challenge-only score (weaker, replayable); waiting for a cleared commercial PAD (blocks the demo).
+
+## DEC-019 — Staged Biometric Pipeline and Decision Engine (Spec §7 / §11)
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (user decisions: liveness = challenge + passive PAD; selfie = best challenge frame; scores visible to staff only)
+- **Decision**:
+  1. `ai/pipeline/biometric_pipeline.py` implements spec §7 as explicit, recorded stages:
+     - ID branch: detection (main portrait; a secondary face < 30% of its area is ignored as a ghost image) → image quality (document profile) → crop → alignment → embedding.
+     - Live branch: active challenge → detection → quality (selfie profile) → crop → alignment → **liveness** → embedding (averaged over up to 5 frontal frames).
+     - Then cosine similarity → decision engine.
+  2. `ai/pipeline/decision_engine.py` implements spec §11:
+     - Rules, in this order: a failed liveness gate → FAIL; missing evidence → RETRY; quality < `minimum_quality` → RETRY; liveness < threshold → FAIL; similarity < threshold → FAIL; otherwise PASS.
+     - The output is the spec §6.1 JSON plus thresholds and a `thresholds_calibrated=false` flag.
+  3. **Liveness score**: the active challenge is a hard gate (must PASS), and the numeric `liveness_score` is the passive PAD score.
+  4. **Public API**: the backend keeps its public status and reason codes so the app doesn't break. It maps MATCH → `APPROVED_*`, FACE_MISMATCH → `IDENTITY_MISMATCH`, a failed challenge gate → `LIVENESS_CHALLENGE_FAILED`, and a low PAD score → `PASSIVE_LIVENESS_FAILED` (new).
+  5. **Scores are admin-only**:
+     - Every component `score` is stripped from client responses.
+     - The full spec JSON (scores + stages) is stored server-side in `kyc_sessions.pipeline_result` (migration 0007) and in `payment_verifications.result.pipeline`, ready for the staff review portal.
+  6. Thresholds are configuration (`BEA_IDENTITY_MATCH_THRESHOLD`, `BEA_LIVENESS_SCORE_THRESHOLD`, `BEA_MINIMUM_QUALITY_SCORE`), all **uncalibrated** (KI-04).
+  7. `strict_pad` (the default) still never auto-decides: it gives `EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED` → MANUAL_REVIEW, and step-up `PAD_REQUIRED`.
+- **Quality**: quality `WARNING` (score 0.6) still sends onboarding to manual review (`QUALITY_REVIEW_REQUIRED`). A FAIL metric (score < 0.5) triggers RETRY.
+- **Review hardening (2026-11-27)**:
+  - **Ghost portrait:** a secondary face < 30% of the main face's area is accepted only if it is the *same person* (cosine ≥ the match threshold). Two different faces → `ID_AMBIGUOUS_MULTIPLE_FACES`.
+  - **Document check:** an "ID" face covering > 20% of the image is rejected (`ID_FACE_TOO_LARGE_FOR_DOCUMENT`).
+  - **Liveness gates matching:** a frame below the liveness threshold is never embedded or compared, so there is no match oracle.
+  - **Anti-spoofing crop:** box shifting is ported from the reference implementation.
+  - **Alignment** now consumes the crop.
+  - **strict_pad:** a low passive score goes to manual review, never auto-rejection.
+  - **Model and processing errors** are reported as `AI_PROCESSING_ERROR`, not as a user retake.
+
+## DEC-020 — Product Decisions for the Production-Readiness Phases (recorded, not yet built)
+- **Date**: 2026-11-27
+- **Status**: ACCEPTED (user decisions during the requirements review)
+- **Login**:
+  - On every app launch, native iOS Face ID (iPhone passcode fallback) unlocks the Keychain, and then the AI head-turn login runs against the server.
+  - **No app PIN.** This deliberately deviates from spec §23, which lists a PIN fallback.
+  - After 3 AI failures the user sees a "re-verify / contact your branch" screen.
+- **Accounts**:
+  - A real `users` table; the login identifier is an email or a generated customer number.
+  - Onboarding uses an anonymous, session-scoped token; the account is created at dossier submission.
+  - **Dev login is removed entirely.** New wallets get a simulated 10 000 DZD.
+- **Staff portal**:
+  - React + Vite SPA for a KYC manual-review queue, with live updates over SSE.
+  - Staff accounts: a CLI-seeded admin, ADMIN/REVIEWER roles, Argon2 passwords + TOTP.
+- **MRZ auto-fill**: read the MRZ on the back of the card on the server with Tesseract 5 (spec P2; never blocks P0).
+- **App**:
+  - iOS-first, with the OS camera-permission flow (`permission_handler`) and an iOS privacy manifest.
+  - The backend URL comes from per-environment `--dart-define-from-file` configs; release builds require HTTPS.
+- **Build order**: pipeline (done) → accounts/login → review portal → MRZ.

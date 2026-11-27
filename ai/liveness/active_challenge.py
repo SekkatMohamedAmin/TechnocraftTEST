@@ -51,13 +51,13 @@ import math
 import random
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Optional, Sequence
 
 import numpy as np
 
-from ai.detection.face_detector import FaceDetector, ResizeMode
+from ai.detection.face_detector import DetectedFace, FaceDetector, ResizeMode
 from ai.liveness.video_decoder import (
     VideoSamplingConfig,
     VideoStreamSummary,
@@ -173,6 +173,17 @@ class ActiveChallengeConfig:
     min_usable_frame_ratio: float = 0.6
     min_identity_consistency: float = 0.363  # SFace published cosine threshold (uncalibrated here)
     frames_mirrored: bool = False
+    max_center_frames: int = 5  # frontal frames handed to PAD / template averaging (memory bound)
+
+
+@dataclass(frozen=True)
+class CenterFrame:
+    """A frontal (CENTER) frame kept for downstream liveness/matching stages (bounded, PASS only)."""
+
+    image: np.ndarray  # BGR copy
+    face: DetectedFace
+    embedding: np.ndarray  # L2-normalised SFace embedding of `face`
+    quality_decision: str
 
 
 @dataclass(frozen=True)
@@ -189,6 +200,8 @@ class ActiveChallengeResult:
     reference_frame: Optional[np.ndarray]  # best CENTER frame (BGR); only set on PASS
     latency_ms: float
     error: Optional[str] = None
+    # Best CENTER frames (best first, at most `max_center_frames`); only populated on PASS.
+    center_frames: list[CenterFrame] = field(default_factory=list)
 
 
 def _validate_config(config: ActiveChallengeConfig) -> Optional[str]:
@@ -330,6 +343,7 @@ def evaluate_active_challenge(
         min_id: Optional[float] = None,
         ref: Optional[np.ndarray] = None,
         error: Optional[str] = None,
+        centers: Optional[list[CenterFrame]] = None,
     ) -> ActiveChallengeResult:
         return ActiveChallengeResult(
             status=status,
@@ -342,6 +356,7 @@ def evaluate_active_challenge(
             reference_frame=ref,
             latency_ms=round((time.perf_counter() - t0) * 1000.0, 3),
             error=error,
+            center_frames=list(centers or []),
         )
 
     seq_err = validate_challenge_sequence(expected_sequence)
@@ -369,6 +384,8 @@ def evaluate_active_challenge(
     ref_key: Optional[tuple[int, float, float]] = None
     ref_image: Optional[np.ndarray] = None
     ref_index: Optional[int] = None  # index into `embeddings`
+    # Bounded best-first CENTER candidates: (key, CenterFrame). Never more than max_center_frames.
+    center_candidates: list[tuple[tuple[int, float, float], CenterFrame]] = []
 
     try:
         for frame in iter_sampled_video_frames(video_path, config=sampling_cfg, summary_out=stream_info):
@@ -411,6 +428,18 @@ def evaluate_active_challenge(
                     ref_key = key
                     ref_image = frame.image.copy()
                     ref_index = len(embeddings) - 1
+                if config.max_center_frames > 0 and (
+                    len(center_candidates) < config.max_center_frames or key > center_candidates[-1][0]
+                ):
+                    candidate = CenterFrame(
+                        image=frame.image.copy(),
+                        face=face,
+                        embedding=embeddings[-1],
+                        quality_decision=qual.decision,
+                    )
+                    center_candidates.append((key, candidate))
+                    center_candidates.sort(key=lambda kc: kc[0], reverse=True)
+                    del center_candidates[config.max_center_frames:]
     except Exception as exc:  # explicit fail-closed: surfaced as PROCESSING_ERROR, never swallowed
         return _result(
             "PROCESSING_ERROR",
@@ -469,4 +498,13 @@ def evaluate_active_challenge(
     if reasons:
         # reference_frame is only released on PASS (minimise raw biometric data handed onward).
         return _result("FAIL", reasons, observed, sampled, usable, min_id, None)
-    return _result("PASS", ["ACTIVE_CHALLENGE_COMPLETED"], observed, sampled, usable, min_id, ref_image)
+    return _result(
+        "PASS",
+        ["ACTIVE_CHALLENGE_COMPLETED"],
+        observed,
+        sampled,
+        usable,
+        min_id,
+        ref_image,
+        centers=[c for _, c in center_candidates],
+    )

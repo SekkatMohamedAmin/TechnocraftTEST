@@ -32,7 +32,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
     cfg = _make_alembic_config(db_url)
     head_rev = ScriptDirectory.from_config(cfg).get_current_head()
-    assert head_rev == "0006_enrollment_and_step_up"
+    assert head_rev == "0007_pipeline_result"
 
     command.upgrade(cfg, "head")
 
@@ -60,6 +60,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
             "liveness_challenge",
             "document_media",
             "enrollment_embedding",
+            "pipeline_result",
         }.issubset(kyc_cols)
 
         audit_cols = {c["name"] for c in insp.get_columns("audit_events")}
@@ -94,7 +95,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
         with engine.begin() as conn:
             rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "0006_enrollment_and_step_up"
+            assert rev == "0007_pipeline_result"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:

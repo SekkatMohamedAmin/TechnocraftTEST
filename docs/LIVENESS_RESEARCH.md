@@ -83,6 +83,7 @@
 ---
 
 ## 7. Final Decision & Explicit Non-Claims
+- **2026-11-27 — SUPERSEDED for the hackathon demo by DEC-018**: the team accepted the MiniFASNet weight-provenance risk for **non-commercial demo use only**. MiniFASNetV2 + V1SE are integrated (`ai/liveness/passive_pad.py`) and combined with the active head-turn challenge (DEC-019). The original HOLD analysis below is kept as history and still applies to any commercial use.
 - **Decision**: **Option B — Keep PAD `UNAVAILABLE` (`HOLD — LEGAL UNCERTAINTY`)**; passive anti-spoofing weights remain unintegrated.
 - **Task 12 / 12B Update (2026-11-27)**: Implemented standalone CPU-first streaming video validation (`ai/liveness/video_decoder.py`) with fail-closed duration validation (`reliable_duration_seconds` from monotonic decoder timestamps vs diagnostic `estimated_duration_seconds`) and observable 2D temporal facial evidence extraction (`ai/liveness/temporal_analyzer.py`). This verifies video integrity, face-presence consistency, and non-static 2D bbox/landmark variation (`PASS` / `FAIL` / `INSUFFICIENT_EVIDENCE` / `NOT_MEASURABLE` / `PROCESSING_ERROR`), **not** `LIVE`/`SPOOF` or PAD.
 - **Confidence**: **HIGH** on the licensing/legal-hold conclusion; **MEDIUM** on technical performance until evaluated locally on consented data.

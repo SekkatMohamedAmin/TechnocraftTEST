@@ -1,7 +1,7 @@
 # Current State
 
 **Last Updated**: 2026-11-27  
-**Current Phase**: DEC-017 Design-Connected Flow — designed Flutter app runs against the real backend (document upload, enrollment, per-payment step-up); not yet run on a phone
+**Current Phase**: Phase 1 done (DEC-018/019): spec-§7 staged pipeline + decision engine + MiniFASNet passive PAD (demo licence); next: Phase 2 accounts + Face ID login (DEC-020)
 
 ## What Currently Works (verified in session on 2026-11-27)
 - **AI Workspace (`ai/.venv`)**:

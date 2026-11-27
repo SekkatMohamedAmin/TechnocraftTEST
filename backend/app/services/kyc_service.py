@@ -67,6 +67,15 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+def _strip_scores(record: dict) -> dict:
+    """Remove numeric scores from every component of a verification record."""
+    cleaned = dict(record)
+    for key, value in record.items():
+        if isinstance(value, dict) and "score" in value:
+            cleaned[key] = {**value, "score": None}
+    return cleaned
+
+
 def _to_response(session: KYCSession) -> KYCSessionResponse:
     return KYCSessionResponse(
         session_id=session.id,
@@ -79,7 +88,7 @@ def _to_response(session: KYCSession) -> KYCSessionResponse:
         permitted_next_actions=PERMITTED_ACTIONS.get(session.state, []),
         document_metadata=session.document_metadata,
         capture_metadata=session.capture_metadata,
-        verification_result=session.verification_result,
+        verification_result=_strip_scores(session.verification_result) if session.verification_result else None,
         dossier_id=session.dossier_id,
     )
 
@@ -355,7 +364,11 @@ def verify_biometrics(
     else:
         next_state = KYCState.MANUAL_REVIEW.value
 
-    session.verification_result = outcome.model_dump(mode="json")
+    full = outcome.model_dump(mode="json")
+    # Server-only: full record with scores (+ pipeline stages when available) for staff review.
+    session.pipeline_result = outcome.pipeline_result or {"legacy_outcome": full}
+    # Client-visible record: scores stripped (security decision DEC-019; scores are admin-only).
+    session.verification_result = _strip_scores(full)
     session.state = next_state
     if next_state == KYCState.BIOMETRIC_APPROVED.value and outcome.enrollment_embedding:
         session.enrollment_embedding = outcome.enrollment_embedding

@@ -244,7 +244,7 @@ void main() {
     await tapText(tester, 'Capturer le verso');
     await tapText(tester, 'Continuer');
     expect(find.text('Défi de vivacité'), findsOneWidget);
-    expect(find.textContaining('pas une détection anti-fraude'), findsWidgets);
+    expect(find.textContaining('modèle de démonstration, non validé'), findsWidgets);
   }
 
   testWidgets('sign-in is a labelled development login, not PIN or Face ID', (

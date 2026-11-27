@@ -447,7 +447,7 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
               const SizedBox(height: 14),
               const Text(
                 'Contrôle de vivacité actif : suivez les mouvements de tête demandés. '
-                'Ce n’est pas une détection anti-fraude (anti-spoofing). '
+                'Détection anti-fraude passive : modèle de démonstration, non validé. '
                 'Vidéo courte et sans son, envoyée au serveur puis supprimée après analyse.',
                 style: TextStyle(
                   color: Colors.white70,

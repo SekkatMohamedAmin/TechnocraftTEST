@@ -99,3 +99,33 @@ class FaceRecognizer:
             latency_ms=latency_ms,
             error=None,
         )
+
+    def align(self, image: np.ndarray, face_row: np.ndarray) -> np.ndarray:
+        """Spec stage 'Face Alignment': 5-point similarity transform to a 112x112 SFace crop."""
+        err = validate_bgr_image(image)
+        if err is not None:
+            raise ValueError(err)
+        if not isinstance(face_row, np.ndarray) or face_row.ndim != 1 or face_row.shape[0] < 14:
+            raise ValueError("face_row must be a 1-D numpy array with at least 14 elements.")
+        return self._recognizer.alignCrop(image, face_row)
+
+    def embed_aligned(self, aligned: np.ndarray) -> EmbeddingResult:
+        """Spec stage 'Face Embedding': L2-normalised 128-D SFace feature of an aligned crop."""
+        err = validate_bgr_image(aligned)
+        if err is not None:
+            return EmbeddingResult("INVALID_INPUT", None, None, 0.0, err)
+        t0 = time.perf_counter()
+        try:
+            raw_feat = self._recognizer.feature(aligned)
+        except cv2.error as exc:
+            return EmbeddingResult(
+                "ERROR", None, aligned.shape, (time.perf_counter() - t0) * 1000.0, f"OpenCV SFace inference error: {exc}"
+            )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        vec = np.asarray(raw_feat, dtype=np.float32).reshape(-1)
+        norm = float(np.linalg.norm(vec))
+        if norm == 0.0 or not np.isfinite(norm):
+            return EmbeddingResult(
+                "ERROR", None, aligned.shape, latency_ms, "SFace returned a zero or non-finite embedding vector."
+            )
+        return EmbeddingResult("OK", vec / norm, aligned.shape, latency_ms, None)

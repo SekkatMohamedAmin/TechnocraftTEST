@@ -46,6 +46,8 @@ class KYCSession(Base):
     document_media: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     # Server-only embedding captured at approval, persisted as a template on dossier submission.
     enrollment_embedding: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    # Server-only full verification record (scores + pipeline stages) for staff review (DEC-019).
+    pipeline_result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payment_consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_consumed_by_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

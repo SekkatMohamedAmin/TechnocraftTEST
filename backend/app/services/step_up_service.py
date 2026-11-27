@@ -48,7 +48,7 @@ def _passive_unavailable() -> ComponentCheckResult:
         status="UNAVAILABLE",
         measurable=False,
         score=None,
-        detail="Passive anti-spoofing weights held pending commercial license review.",
+        detail="Passive anti-spoofing model unavailable (demo-licence MiniFASNet, DEC-018; not validated).",
     )
 
 
@@ -203,10 +203,13 @@ def run_verification(
 
     verification.status = outcome.status
     verification.executed_at = outcome.executed_at
+    passive = outcome.passive_anti_spoofing or _passive_unavailable()
     verification.result = {
         "reason": outcome.reason,
         "temporal_liveness": outcome.temporal_liveness.model_dump(mode="json"),
         "identity_match": outcome.identity_match.model_dump(mode="json"),
+        "passive_anti_spoofing": passive.model_dump(mode="json"),
+        "pipeline": outcome.pipeline_result,  # server-only: scores + stages for staff review
     }
     record_audit_event(
         db,
@@ -229,7 +232,7 @@ def run_verification(
         reason=outcome.reason,
         temporal_liveness=outcome.temporal_liveness,
         identity_match=outcome.identity_match,
-        passive_anti_spoofing=_passive_unavailable(),
+        passive_anti_spoofing=passive,
         executed_at=outcome.executed_at,
         valid_until=valid_until,
     )

@@ -276,7 +276,7 @@ def test_real_models_static_video_fails_challenge_and_blocks_payment(
     assert vr["reason"] == "LIVENESS_CHALLENGE_FAILED"
     assert vr["temporal_liveness"]["status"] == "FAIL"
     assert vr["temporal_liveness"]["method"] == "ACTIVE_CHALLENGE"
-    assert vr["passive_anti_spoofing"]["status"] == "UNAVAILABLE"
+    assert vr["passive_anti_spoofing"]["status"] == "NOT_MEASURABLE"  # never reached: challenge failed first
     assert _stored_files(storage_dir) == []  # raw video deleted after verification
 
     assert _pay(client, auth_headers_a, sid).status_code == 409
@@ -342,9 +342,20 @@ def test_insufficient_evidence_allows_retry_until_attempts_exhausted(
 
 
 def _patched_challenge(monkeypatch, status: str, reference_fixture: str | None) -> None:
-    ref = cv2.imread(str(_FIXTURES / reference_fixture)) if reference_fixture else None
+    """Replace the head-turn evaluator inside the staged pipeline (no real head-turn video exists, KI-12).
+
+    On PASS the stub hands back the fixture as the frontal 'live selfie' frame (real YuNet/SFace run on it).
+    """
+    import ai.pipeline.biometric_pipeline as bp
+    from ai.liveness.active_challenge import CenterFrame
 
     def fake_eval(video_path, expected_sequence, detector, recognizer, quality_assessor=None, **_kw):
+        centers = []
+        if status == "PASS" and reference_fixture:
+            ref = cv2.imread(str(_FIXTURES / reference_fixture))
+            face = detector.detect(ref, target_size=(640, 640)).selected_face
+            emb = recognizer.extract_embedding(ref, face.raw_row).embedding
+            centers = [CenterFrame(ref, face, emb, "ACCEPTABLE")]
         return ActiveChallengeResult(
             status=status,  # type: ignore[arg-type]
             reason_codes=["ACTIVE_CHALLENGE_COMPLETED" if status == "PASS" else "CHALLENGE_INCOMPLETE"],
@@ -353,11 +364,12 @@ def _patched_challenge(monkeypatch, status: str, reference_fixture: str | None) 
             sampled_frames=20,
             usable_frames=20,
             min_identity_consistency=0.9,
-            reference_frame=ref,
+            reference_frame=centers[0].image if centers else None,
             latency_ms=1.0,
+            center_frames=centers,
         )
 
-    monkeypatch.setattr(adapter_module, "evaluate_active_challenge", fake_eval)
+    monkeypatch.setattr(bp, "evaluate_active_challenge", fake_eval)
 
 
 @pytest.mark.parametrize(
@@ -365,7 +377,7 @@ def _patched_challenge(monkeypatch, status: str, reference_fixture: str | None) 
     [
         ("active_challenge", "person_a_2.jpg", "APPROVED", "APPROVED_ACTIVE_CHALLENGE_POLICY"),
         ("active_challenge", "person_b_1.jpg", "REJECTED", "IDENTITY_MISMATCH"),
-        ("strict_pad", "person_a_2.jpg", "EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_PAD_UNAVAILABLE"),
+        ("strict_pad", "person_a_2.jpg", "EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED"),
     ],
 )
 def test_adapter_decision_uses_policy_and_vendor_threshold(
@@ -380,10 +392,18 @@ def test_adapter_decision_uses_policy_and_vendor_threshold(
     )
     assert out.overall_status == expected_status, out.model_dump()
     assert out.reason == expected_reason
-    assert out.passive_anti_spoofing.status == "UNAVAILABLE"
+    # DEC-018/019: the passive PAD ensemble now runs on the live frame (real MiniFASNet weights).
+    assert out.passive_anti_spoofing.status == "PASS"
+    assert out.passive_anti_spoofing.method == "MINIFASNET_V2_V1SE"
     assert out.temporal_liveness.method == "ACTIVE_CHALLENGE"
     assert "NOT presentation-attack detection" in out.temporal_liveness.detail
-    assert "NOT calibrated" in out.identity_similarity.detail
+    assert "uncalibrated" in out.identity_similarity.detail
+    # Scores never reach the client model; the full spec JSON is kept server-side.
+    assert all(c.score is None for c in (out.face_detection, out.image_quality, out.identity_similarity,
+                                         out.passive_anti_spoofing, out.temporal_liveness))
+    spec = out.pipeline_result
+    assert {"decision", "face_similarity", "liveness_score", "quality_score", "reason", "stages"} <= set(spec)
+    assert "pipeline_result" not in out.model_dump()
 
 
 def test_adapter_fixtures_disabled_fails_closed(tmp_path) -> None:
@@ -446,3 +466,55 @@ def test_active_challenge_policy_refused_outside_dev_or_demo(env) -> None:
         Settings(app_env=env, liveness_policy="active_challenge")
     assert Settings(app_env=env, liveness_policy="strict_pad").liveness_policy == "strict_pad"
     assert Settings(app_env="demo", liveness_policy="active_challenge").liveness_policy == "active_challenge"
+
+
+# --- Phase-1 review regressions (DEC-019): adapter mapping -----------------------------------------
+
+
+def _adapter_with_pad_score(cfg: Settings, monkeypatch, score: float) -> RealAIVerificationAdapter:
+    from ai.liveness.passive_pad import PadResult
+
+    adapter = RealAIVerificationAdapter(cfg=cfg)
+    adapter._ensure_models_loaded()
+    models = adapter._biometric_models()
+    assert models.pad is not None
+    monkeypatch.setattr(models.pad, "score_frames", lambda frames: PadResult("OK", score, [score], "stub", 0.0))
+    return adapter
+
+
+@pytest.mark.parametrize(
+    ("policy", "status", "reason"),
+    [
+        ("active_challenge", "REJECTED", "PASSIVE_LIVENESS_FAILED"),
+        # M4: under strict_pad the uncalibrated passive score never auto-rejects.
+        ("strict_pad", "EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED"),
+    ],
+)
+def test_low_passive_score_mapping_and_no_match_oracle(monkeypatch, tmp_path, policy, status, reason) -> None:
+    _patched_challenge(monkeypatch, "PASS", "person_a_2.jpg")
+    adapter = _adapter_with_pad_score(Settings(biometric_fixtures_enabled=True, liveness_policy=policy), monkeypatch, 0.05)
+    out = adapter.verify_active_challenge_session(
+        session_id="s", document_metadata={"front_fixture_ref": "person_a_1"},
+        video_path=tmp_path / "unused.avi", expected_sequence=["LEFT", "CENTER", "RIGHT", "CENTER", "LEFT"],
+    )
+    assert (out.overall_status, out.reason) == (status, reason)
+    assert out.passive_anti_spoofing.status == "FAIL"
+    # H2: identity is never measured for a frame judged not live.
+    assert out.identity_similarity.status == "NOT_MEASURABLE"
+    assert out.enrollment_embedding is None
+
+
+def test_quality_warning_routes_to_manual_review(monkeypatch, tmp_path) -> None:
+    """M1: a quality WARNING never auto-approves onboarding."""
+    import ai.pipeline.biometric_pipeline as bp
+
+    _patched_challenge(monkeypatch, "PASS", "person_a_2.jpg")
+    real = bp.quality_score
+    monkeypatch.setattr(bp, "quality_score", lambda result: min(real(result), 0.6))
+    adapter = RealAIVerificationAdapter(cfg=Settings(biometric_fixtures_enabled=True, liveness_policy="active_challenge"))
+    out = adapter.verify_active_challenge_session(
+        session_id="s", document_metadata={"front_fixture_ref": "person_a_1"},
+        video_path=tmp_path / "unused.avi", expected_sequence=["LEFT", "CENTER", "RIGHT", "CENTER", "LEFT"],
+    )
+    assert (out.overall_status, out.reason) == ("EVIDENCE_COLLECTED", "QUALITY_REVIEW_REQUIRED")
+    assert out.image_quality.status == "WARNING"

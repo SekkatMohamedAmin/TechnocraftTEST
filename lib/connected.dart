@@ -210,15 +210,21 @@ String _biometricReason(String? reason) => switch (reason) {
     'Les mouvements de tête demandés n’ont pas été reconnus dans la vidéo.',
   'IDENTITY_MISMATCH' =>
     'Le visage filmé ne correspond pas au visage de référence.',
+  'PASSIVE_LIVENESS_FAILED' =>
+    'La détection anti-fraude a jugé la capture non vivante (photo, écran ?). Réessayez face à la caméra.',
+  'PAD_UNAVAILABLE' =>
+    'Le contrôle anti-fraude est momentanément indisponible. Réessayez plus tard.',
   'PAD_REQUIRED' =>
-    'La politique du serveur exige une détection anti-fraude (PAD), indisponible dans ce prototype.',
+    'La politique du serveur n’autorise pas de décision automatique pour le moment.',
   null || '' => 'Le serveur a refusé la vérification.',
   _ => 'Le serveur a refusé la vérification (motif : $reason).',
 };
 
 const _honestLiveness =
-    'Contrôle de vivacité actif par mouvements de tête, décidé par le serveur. '
-    'Ce n’est pas une détection anti-fraude (anti-spoofing).';
+    'Contrôle de vivacité décidé par le serveur : mouvements de tête + détection '
+    'anti-fraude passive si activée sur le serveur (modèle de démonstration, non '
+    'validé). Ne protège pas '
+    'contre toutes les attaques (vidéo rejouée, masques).';
 
 class _ConnectedSignIn extends StatefulWidget {
   const _ConnectedSignIn();

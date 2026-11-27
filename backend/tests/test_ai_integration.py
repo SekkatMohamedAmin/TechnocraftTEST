@@ -39,26 +39,36 @@ def _run_verify_flow(client, headers: dict[str, str], front_ref: str, selfie_ref
     return r_ver.json()
 
 
-def test_real_ai_same_person_and_different_person_no_auto_approval(client, auth_headers_a) -> None:
+def _server_score(db_session_factory, session_id: str) -> float:
+    """Scores are admin-only (DEC-019): read them from the server-side record, not the API."""
+    from app.models.kyc_session import KYCSession
+
+    with db_session_factory() as db:
+        record = db.get(KYCSession, session_id).pipeline_result
+    return record["legacy_outcome"]["identity_similarity"]["score"]
+
+
+def test_real_ai_same_person_and_different_person_no_auto_approval(client, auth_headers_a, db_session_factory) -> None:
     same = _run_verify_flow(client, auth_headers_a, "person_a_1", "person_a_2")
     assert same["state"] == "MANUAL_REVIEW"
     vr_same = same["verification_result"]
     assert vr_same["overall_status"] == "EVIDENCE_COLLECTED"
     assert vr_same["face_detection"]["status"] == "PASS"
     assert vr_same["identity_similarity"]["status"] == "PASS"
-    assert vr_same["identity_similarity"]["score"] > 0.5
+    assert vr_same["identity_similarity"]["score"] is None  # not exposed to clients
     assert vr_same["passive_anti_spoofing"]["status"] == "UNAVAILABLE"
     assert vr_same["temporal_liveness"]["status"] == "NOT_IMPLEMENTED"
+    same_score = _server_score(db_session_factory, same["session_id"])
+    assert same_score > 0.5
 
     self_match = _run_verify_flow(client, auth_headers_a, "person_a_1", "person_a_1")
     assert self_match["state"] == "MANUAL_REVIEW"
-    assert self_match["verification_result"]["identity_similarity"]["score"] > 0.99
+    assert _server_score(db_session_factory, self_match["session_id"]) > 0.99
 
     diff = _run_verify_flow(client, auth_headers_a, "person_a_1", "person_b_1")
     assert diff["state"] == "MANUAL_REVIEW"
-    vr_diff = diff["verification_result"]
-    assert vr_diff["overall_status"] == "EVIDENCE_COLLECTED"
-    assert vr_same["identity_similarity"]["score"] > vr_diff["identity_similarity"]["score"]
+    assert diff["verification_result"]["overall_status"] == "EVIDENCE_COLLECTED"
+    assert same_score > _server_score(db_session_factory, diff["session_id"])
 
 
 def test_real_ai_edge_cases_with_controlled_temp_fixtures(client, auth_headers_a, tmp_path: Path) -> None:

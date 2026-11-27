@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     max_document_image_bytes: int = 8 * 1024 * 1024  # 8 MB (DEC-017)
     # OpenCV Zoo's published SFace cosine threshold. Vendor default, NOT calibrated on our population (KI-04).
     identity_match_threshold: float = 0.363
+    # Decision engine (DEC-019); uncalibrated until the team dataset exists (KI-04).
+    liveness_score_threshold: float = 0.5
+    minimum_quality_score: float = 0.5
+    # Passive anti-spoofing (MiniFASNet, DEC-018, demo licence). Missing weights -> fail closed.
+    pad_enabled: bool = True
+    pad_model_dir: Path = _REPO_ROOT / "ai" / "models"
 
     # Simulated banking & payment policy (prototype only)
     supported_currency: str = "DZD"

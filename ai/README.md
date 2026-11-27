@@ -12,6 +12,8 @@ Standalone, notebook-compatible Python module for CPU-only face detection, align
 |---|---|---|---|---:|---|
 | **YuNet** (Face Detection + 5-pt Landmarks) | `ai/models/face_detection_yunet_2023mar.onnx` | `https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx` | **MIT** | `232,589` | `8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4` |
 | **SFace** (Face Alignment + 128-D Embedding) | `ai/models/face_recognition_sface_2021dec.onnx` | `https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx` | **Apache 2.0** | `38,696,353` | `0BA9FBFA01B5270C96627C4EF784DA859931E02F04419C829E83484087C34E79` |
+| **MiniFASNetV2** (Passive anti-spoofing, crop x2.7) — DEMO USE ONLY (DEC-018) | `ai/models/MiniFASNetV2.onnx` | `https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV2.onnx` | Apache-2.0 code; **weight/training-data provenance undocumented** | `1,743,581` | `B32929ADC2D9C34B9486F8C4C7BC97C1B69BC0EA9BEFEFC380E4FAAE4E463907` |
+| **MiniFASNetV1SE** (Passive anti-spoofing, crop x4.0) — DEMO USE ONLY (DEC-018) | `ai/models/MiniFASNetV1SE.onnx` | `https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV1SE.onnx` | Apache-2.0 code; **weight/training-data provenance undocumented** | `1,742,335` | `EBAB7F90C7833FBCCD46D3A555410E78D969DB5438E169B6524BE444862B3676` |
 
 ---
 

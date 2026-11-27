@@ -579,3 +579,26 @@ These endpoints let the designed Flutter screens run against the real backend: r
 ### 8.6 Payment History
 - **Method & Path**: `GET /api/v1/payments?limit=<1..100, default 50>`
 - **Response Schema (`PaymentHistoryResponse`)**: `{"items": [{"payment_id", "amount", "currency", "recipient_reference", "status", "failure_reason", "created_at", "authorized_at"}]}`, newest first. Only the caller's own payments are listed.
+
+---
+
+## 9. Staged Pipeline Changes (DEC-018 / DEC-019)
+- **Scores are no longer returned to clients.**
+  - Every `ComponentCheckResult.score` in `verification_result` (KYC) and in step-up responses is `null`.
+  - The full record (spec §6.1 JSON: `decision`, `face_similarity`, `liveness_score`, `quality_score`, `reason`, `thresholds`, `stages`) is stored server-side only, for the staff portal.
+- **`passive_anti_spoofing`** is now produced by the MiniFASNet ensemble (`method: "MINIFASNET_V2_V1SE"`):
+  - `PASS`/`FAIL` against `BEA_LIVENESS_SCORE_THRESHOLD`.
+  - `NOT_MEASURABLE` when the challenge failed first.
+  - `UNAVAILABLE` when the weights are missing (the decision then fails closed).
+  - Demo licence only; not validated.
+- **New public reason codes**:
+  - `PASSIVE_LIVENESS_FAILED`: REJECTED, the passive score is below the threshold.
+  - `PAD_UNAVAILABLE`: PROCESSING_ERROR for KYC, RETRY for step-up.
+  - `EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED`: `strict_pad`; replaces `EVIDENCE_COLLECTED_PAD_UNAVAILABLE`.
+- **Unchanged codes**: `APPROVED_ACTIVE_CHALLENGE_POLICY`, `STEP_UP_APPROVED_ACTIVE_CHALLENGE_POLICY`, `IDENTITY_MISMATCH`, `LIVENESS_CHALLENGE_FAILED`, `LIVENESS_EVIDENCE_INSUFFICIENT`, `QUALITY_RETAKE_REQUIRED`, `DETECTION_FAILED`, `PAD_REQUIRED`.
+- **Quality**: `image_quality` is `WARNING` when a metric warns (score 0.6). Onboarding then goes to `EVIDENCE_COLLECTED` / `QUALITY_REVIEW_REQUIRED` (manual review). `FAIL` (< `BEA_MINIMUM_QUALITY_SCORE`) gives `QUALITY_RETAKE_REQUIRED`.
+- **Liveness gates matching**: when `passive_anti_spoofing` is `FAIL`, `identity_similarity` is `NOT_MEASURABLE` (never computed).
+- **`strict_pad`**: a passive FAIL gives `EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED` (KYC) or `PAD_REQUIRED` (step-up), never an automatic rejection.
+- **ID image rules**: a second face is accepted only as a same-person ghost portrait. A face larger than 20% of the "ID" image is refused. Both give `DETECTION_FAILED`.
+- **Errors**: alignment, embedding and model errors give `PROCESSING_ERROR` / `AI_PROCESSING_ERROR` (step-up: `RETRY`).
+- **Removed codes**: `LIVENESS_VIDEO_PROCESSING_ERROR` (now `LIVENESS_EVIDENCE_INSUFFICIENT`) and `EVIDENCE_COLLECTED_PAD_UNAVAILABLE` (now `EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED`).

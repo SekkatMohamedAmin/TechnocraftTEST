@@ -236,7 +236,8 @@ def test_step_up_approved_authorizes_exact_intent_once(client, auth_headers_a, m
     body = res.json()
     assert res.status_code == 200 and body["status"] == "APPROVED", body
     assert body["identity_match"]["status"] == "PASS" and body["identity_match"]["score"] is None
-    assert body["passive_anti_spoofing"]["status"] == "UNAVAILABLE"
+    assert body["passive_anti_spoofing"]["status"] == "PASS"
+    assert body["passive_anti_spoofing"]["score"] is None
     assert body["valid_until"] is not None
     assert _stored_files(storage_dir) == []
 

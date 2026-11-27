@@ -68,6 +68,16 @@ class VerificationOutcomeResponse(BaseModel):
     executed_at: datetime
     # Server-only enrollment embedding (float32 bytes); private attributes are never serialised.
     _enrollment_embedding: Optional[bytes] = PrivateAttr(default=None)
+    # Server-only spec-section-6 JSON (scores + stages) for the staff portal; never serialised.
+    _pipeline_result: Optional[dict[str, Any]] = PrivateAttr(default=None)
+
+    @property
+    def pipeline_result(self) -> Optional[dict[str, Any]]:
+        return self._pipeline_result
+
+    @pipeline_result.setter
+    def pipeline_result(self, value: Optional[dict[str, Any]]) -> None:
+        self._pipeline_result = value
 
     @property
     def enrollment_embedding(self) -> Optional[bytes]:

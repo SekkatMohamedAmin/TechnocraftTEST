@@ -176,3 +176,24 @@
   - Live HTTP smoke against the dev server: upload → challenge → static video rejected by the real models; step-up blocked when not enrolled; legacy session payment → `STEP_UP_REQUIRED`; no media left on disk.
   - In the browser: the designed app signs in, shows the server balance and history, and the payment shows "Biométrie non enrôlée".
   - Not verified: camera recording on Android/iOS (KI-24).
+
+## 2026-11-27 — Phase 1: Staged Biometric Pipeline + Decision Engine (DEC-018/019/020)
+- Requirements review with the user: the new PDF is the same v1.0 team plan, now with readable diagrams.
+  - Decided: liveness = challenge + MiniFASNet (demo licence); selfie = best challenge frame; scores admin-only; server MRZ OCR (Tesseract); React review portal; no app PIN; build order pipeline → accounts → portal → MRZ.
+- Downloaded MiniFASNetV2/V1SE ONNX (user-approved; sizes + SHA-256 in `ai/README.md`, gitignored). They run in OpenCV DNN, with no new dependency.
+- AI:
+  - New `ai/liveness/passive_pad.py`, `ai/pipeline/decision_engine.py` and `ai/pipeline/biometric_pipeline.py` (spec §7 stages + StageRecords).
+  - `FaceRecognizer.align` / `embed_aligned`; `ActiveChallengeResult.center_frames` (top 5 frontal frames).
+  - Document quality profile and ghost-portrait rule.
+  - 30 new tests (real models; challenge stubbed for lack of real head-turn video).
+- Backend:
+  - The adapter runs the pipeline and maps it to stable public codes; scores are stripped from responses; the full record is in `kyc_sessions.pipeline_result` (migration 0007) and the step-up `result.pipeline`.
+  - The enrollment template is the averaged frontal-frame embedding.
+  - New config thresholds plus the PAD switch.
+- App: French messages for `PASSIVE_LIVENESS_FAILED` / `PAD_UNAVAILABLE`; liveness disclaimer updated to mention the passive demo model.
+- Tests: AI 116 passed, backend 82 passed, `flutter analyze` clean, `flutter test` 39/40 (upstream KI-25).
+- Independent phase-1 review: no CRITICAL.
+  - Fixed: H1 ghost-portrait exploit (same-person check + 20% face-area document rule); H2 match oracle after PAD fail (liveness now gates embedding).
+  - Fixed: M1 quality WARNING → manual review restored; M2 reference PAD crop shifting; M4 strict_pad never auto-rejects on PAD.
+  - Fixed: L1 alignment on the crop; L3 error codes; L5 labels.
+  - All have regression tests. Final: AI 121 passed, backend 85 passed.

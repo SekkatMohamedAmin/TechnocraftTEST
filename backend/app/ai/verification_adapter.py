@@ -3,13 +3,14 @@
 Reuses application-level FaceDetector, QualityAssessor, and FaceRecognizer
 instances (loaded once, never per request) behind a sequential CPU lock.
 
-Two evidence paths:
-- `verify_session` (fixture still images): passive anti-spoofing UNAVAILABLE and temporal
-  liveness NOT_IMPLEMENTED, so it NEVER returns APPROVED.
-- `verify_active_challenge_session` (server-issued head-turn challenge video, DEC-015): the
-  selfie reference frame is taken from the challenge video itself. Passive anti-spoofing stays
-  UNAVAILABLE. APPROVED is only possible when `Settings.liveness_policy == "active_challenge"`,
-  and it is labelled as weak liveness, never as presentation-attack detection.
+Evidence paths:
+- `verify_session` (legacy fixture still images): no liveness, so it NEVER returns APPROVED.
+- `verify_active_challenge_session` / `verify_step_up` run the staged spec-section-7 pipeline
+  (`ai.pipeline.biometric_pipeline`, DEC-019): ID/template branch + live branch (best frame of the
+  server-issued head-turn video) -> active challenge gate + passive PAD score (MiniFASNet, DEC-018)
+  -> cosine similarity -> decision engine. APPROVED only when
+  `Settings.liveness_policy == "active_challenge"`. Full results (scores, stages) are kept
+  server-side; clients get statuses and stable reason codes only.
 """
 
 from __future__ import annotations
@@ -23,11 +24,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Protocol, Sequence
 
+import cv2
 import numpy as np
 
 from ai.detection.face_detector import FaceDetector, load_image
-from ai.liveness.active_challenge import ActiveChallengeResult, evaluate_active_challenge
-from ai.matching.similarity import compare_embeddings
+from ai.liveness.passive_pad import PassiveAntiSpoofing
+from ai.pipeline.biometric_pipeline import (
+    BiometricModels,
+    PipelineResult,
+    StageRecord,
+    document_quality_assessor,
+    run_kyc_pipeline,
+    run_step_up_pipeline,
+)
+from ai.pipeline.decision_engine import DecisionPolicy
 from ai.pipeline.match_experiment import match_image_pair
 from ai.quality.quality_assessor import QualityAssessor
 from ai.recognition.face_recognizer import FaceRecognizer
@@ -39,6 +49,10 @@ logger = logging.getLogger(__name__)
 
 ACTIVE_CHALLENGE_METHOD = "ACTIVE_CHALLENGE"
 _WEAK_LIVENESS_NOTE = "Weak liveness (active challenge-response); NOT presentation-attack detection."
+PASSIVE_PAD_METHOD = "MINIFASNET_V2_V1SE"
+_PAD_NOTE = (
+    "Passive anti-spoofing (MiniFASNet ensemble, demo licence DEC-018); not validated on our population."
+)
 
 
 class VerificationAdapter(Protocol):
@@ -87,6 +101,7 @@ class RealAIVerificationAdapter:
         self._quality_assessor = QualityAssessor()
         self.model_load_ms: Optional[float] = None
         self._model_load_error: Optional[str] = None
+        self._models: Optional[BiometricModels] = None
 
     def _ensure_models_loaded(self) -> None:
         """Load YuNet and SFace once per adapter instance."""
@@ -332,34 +347,135 @@ class RealAIVerificationAdapter:
             executed_at=datetime.now(timezone.utc),
         )
 
-    @staticmethod
-    def _challenge_component(result: ActiveChallengeResult) -> ComponentCheckResult:
-        # The observed pose sequence and yaw metrics are deliberately NOT returned to clients
-        # (they would act as a tuning oracle for spoof attempts); only coarse reason codes are.
-        codes = ", ".join(result.reason_codes) or "none"
-        if result.status == "PASS":
-            return ComponentCheckResult(
-                status="PASS",
-                measurable=True,
-                score=None,
-                detail=f"Head-turn challenge satisfied. {_WEAK_LIVENESS_NOTE}",
-                method=ACTIVE_CHALLENGE_METHOD,
+    # ------------------------------------------------------------------ staged pipeline (DEC-019)
+
+    def _biometric_models(self) -> BiometricModels:
+        """Wrap the loaded detector/recognizer and (if available) the MiniFASNet PAD ensemble.
+
+        A missing PAD model never prevents start-up: the pipeline then fails closed with
+        RETRY / PAD_UNAVAILABLE for every liveness decision.
+        """
+        assert self._detector is not None and self._recognizer is not None
+        if self._models is None:
+            pad: Optional[PassiveAntiSpoofing] = None
+            if self.cfg.pad_enabled:
+                try:
+                    pad = PassiveAntiSpoofing(self.cfg.pad_model_dir)
+                except (FileNotFoundError, cv2.error):
+                    logger.warning("Passive anti-spoofing model unavailable; liveness will fail closed.")
+            self._models = BiometricModels(
+                detector=self._detector,
+                recognizer=self._recognizer,
+                selfie_quality=self._quality_assessor,
+                document_quality=document_quality_assessor(),
+                pad=pad,
             )
-        if result.status == "FAIL":
-            return ComponentCheckResult(
-                status="FAIL",
-                measurable=True,
-                score=None,
-                detail=f"Head-turn challenge not satisfied (reasons: {codes}). {_WEAK_LIVENESS_NOTE}",
-                method=ACTIVE_CHALLENGE_METHOD,
-            )
-        return ComponentCheckResult(
-            status="NOT_MEASURABLE",
-            measurable=False,
-            score=None,
-            detail=f"Challenge could not be evaluated (reasons: {codes}).",
-            method=ACTIVE_CHALLENGE_METHOD,
+        return self._models
+
+    def _policy(self) -> DecisionPolicy:
+        return DecisionPolicy(
+            match_threshold=self.cfg.identity_match_threshold,
+            liveness_threshold=self.cfg.liveness_score_threshold,
+            minimum_quality=self.cfg.minimum_quality_score,
         )
+
+    @staticmethod
+    def _stage(result: PipelineResult, branch: str, stage: str) -> Optional[StageRecord]:
+        for record in result.stages:
+            if record.branch == branch and record.stage == stage:
+                return record
+        return None
+
+    def _components(
+        self, result: PipelineResult
+    ) -> tuple[ComponentCheckResult, ComponentCheckResult, ComponentCheckResult, ComponentCheckResult, ComponentCheckResult]:
+        """Client-facing component view. Scores are NEVER exposed (admin portal only)."""
+        d = result.decision
+        detections = [r for r in result.stages if r.stage == "face_detection"]
+        live_detected = self._stage(result, "live", "face_detection") is not None
+        det_ok = live_detected and all(r.status == "OK" for r in detections)
+        face_detection = ComponentCheckResult(
+            status="PASS" if det_ok else "FAIL" if d.reason.endswith("NO_FACE") else "NOT_MEASURABLE",
+            measurable=det_ok or d.reason.endswith("NO_FACE"),
+            detail="Face detected on the ID portrait and the live frame." if det_ok else "Face detection incomplete.",
+        )
+        if d.quality_score is None:
+            image_quality = _not_measurable("Quality could not be assessed.")
+        else:
+            q_status = "PASS" if d.quality_score >= 1.0 else "WARNING" if d.quality_score >= self.cfg.minimum_quality_score else "FAIL"
+            image_quality = ComponentCheckResult(status=q_status, measurable=True, detail="Document and selfie quality profiles.")  # type: ignore[arg-type]
+        if d.face_similarity is None:
+            identity = _not_measurable("Face comparison was not reached.")
+        else:
+            identity = ComponentCheckResult(
+                status="PASS" if d.face_similarity >= self.cfg.identity_match_threshold else "FAIL",
+                measurable=True,
+                detail="Cosine similarity vs configured threshold (uncalibrated vendor default).",
+            )
+        if d.liveness_score is None:
+            passive = ComponentCheckResult(
+                status="UNAVAILABLE" if d.reason == "PAD_UNAVAILABLE" else "NOT_MEASURABLE",
+                measurable=False,
+                detail=_PAD_NOTE,
+                method=PASSIVE_PAD_METHOD,
+            )
+        else:
+            passive = ComponentCheckResult(
+                status="PASS" if d.liveness_score >= self.cfg.liveness_score_threshold else "FAIL",
+                measurable=True,
+                detail=_PAD_NOTE,
+                method=PASSIVE_PAD_METHOD,
+            )
+        challenge_stage = self._stage(result, "live", "active_challenge")
+        if challenge_stage is None:
+            temporal = _not_measurable("Head-turn challenge not evaluated.")
+        elif challenge_stage.detail == "PASS":
+            temporal = ComponentCheckResult(status="PASS", measurable=True,
+                                            detail=f"Head-turn challenge satisfied. {_WEAK_LIVENESS_NOTE}",
+                                            method=ACTIVE_CHALLENGE_METHOD)
+        elif challenge_stage.detail == "FAIL":
+            codes = ", ".join(challenge_stage.data.get("reason_codes") or []) or "none"
+            temporal = ComponentCheckResult(status="FAIL", measurable=True,
+                                            detail=f"Head-turn challenge not satisfied (reasons: {codes}). {_WEAK_LIVENESS_NOTE}",
+                                            method=ACTIVE_CHALLENGE_METHOD)
+        else:
+            codes = ", ".join(challenge_stage.data.get("reason_codes") or []) or "none"
+            temporal = ComponentCheckResult(status="NOT_MEASURABLE", measurable=False,
+                                            detail=f"Challenge could not be evaluated (reasons: {codes}).",
+                                            method=ACTIVE_CHALLENGE_METHOD)
+        return face_detection, image_quality, identity, passive, temporal
+
+    def _public_outcome(self, result: PipelineResult, *, step_up: bool) -> tuple[str, str]:
+        """Map the engine decision (spec reasons) to the stable public API status/reason codes."""
+        reason = result.decision.reason
+        auto = self.cfg.liveness_policy == "active_challenge"
+        retry = "RETRY" if step_up else "INSUFFICIENT_EVIDENCE"
+        if reason.startswith("LIVENESS_FAIL:"):
+            return "REJECTED", "LIVENESS_CHALLENGE_FAILED"
+        if reason == "LIVENESS_FAIL":
+            if not auto:
+                # strict_pad: the uncalibrated passive score never auto-rejects; a human decides.
+                return ("REJECTED", "PAD_REQUIRED") if step_up else ("EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED")
+            return "REJECTED", "PASSIVE_LIVENESS_FAILED"
+        if result.decision.decision == "RETRY":
+            if reason in ("PAD_UNAVAILABLE", "PAD_ERROR"):
+                return ("RETRY" if step_up else "PROCESSING_ERROR"), "PAD_UNAVAILABLE"
+            if reason == "LOW_QUALITY":
+                return retry, "QUALITY_RETAKE_REQUIRED"
+            if reason in ("ID_NO_FACE", "ID_AMBIGUOUS_MULTIPLE_FACES", "ID_FACE_TOO_LARGE_FOR_DOCUMENT"):
+                return retry, "DETECTION_FAILED"
+            if reason.startswith("ID_") or reason == "MATCHING_FAILED" or reason.endswith(("_FAILED", "_ERROR")):
+                return ("RETRY" if step_up else "PROCESSING_ERROR"), "AI_PROCESSING_ERROR"
+            return retry, "LIVENESS_EVIDENCE_INSUFFICIENT"
+        if not auto:
+            # strict_pad: no automatic approval (or identity rejection) without a calibrated, cleared PAD.
+            return ("REJECTED", "PAD_REQUIRED") if step_up else ("EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED")
+        if reason == "FACE_MISMATCH":
+            return "REJECTED", "IDENTITY_MISMATCH"
+        if result.decision.quality_score is not None and result.decision.quality_score < 1.0 and not step_up:
+            # A quality WARNING never auto-approves onboarding: a reviewer decides (pre-DEC-019 behaviour).
+            return "EVIDENCE_COLLECTED", "QUALITY_REVIEW_REQUIRED"
+        return ("APPROVED", "STEP_UP_APPROVED_ACTIVE_CHALLENGE_POLICY") if step_up else ("APPROVED", "APPROVED_ACTIVE_CHALLENGE_POLICY")
 
     def verify_active_challenge_session(
         self,
@@ -369,34 +485,29 @@ class RealAIVerificationAdapter:
         expected_sequence: Sequence[str],
         document_path: Optional[Path] = None,
     ) -> VerificationOutcomeResponse:
-        """Evaluate the challenge video, then match the ID portrait to a frontal frame from that video.
+        """Spec section 7 pipeline: ID portrait vs best frame of the head-turn challenge video.
 
         `document_path` is the privately stored uploaded ID front image (DEC-017). Without it the
         ID portrait falls back to the allowlisted fixture named in `document_metadata`.
         """
         t_start = time.perf_counter()
-        passive = self._passive_unavailable()
 
         def elapsed() -> float:
             return (time.perf_counter() - t_start) * 1000.0
 
         if document_path is not None:
-            img_doc, load_err = load_image(document_path)
+            img_doc, _ = load_image(document_path)
             if img_doc is None:
                 logger.warning("Uploaded document image unusable for session %s", session_id)
                 return self._error_response(
-                    "INSUFFICIENT_EVIDENCE",
-                    "DOCUMENT_IMAGE_UNREADABLE",
-                    "The uploaded ID document image could not be decoded.",
-                    latency_ms=elapsed(),
+                    "INSUFFICIENT_EVIDENCE", "DOCUMENT_IMAGE_UNREADABLE",
+                    "The uploaded ID document image could not be decoded.", latency_ms=elapsed(),
                 )
         elif not self.fixtures_enabled:
             logger.warning("Rejected active-challenge verification while fixtures are disabled (session %s)", session_id)
             return self._error_response(
-                "PROCESSING_ERROR",
-                "BIOMETRIC_FIXTURES_DISABLED",
-                "ID document fixtures are disabled in this environment.",
-                latency_ms=elapsed(),
+                "PROCESSING_ERROR", "BIOMETRIC_FIXTURES_DISABLED",
+                "ID document fixtures are disabled in this environment.", latency_ms=elapsed(),
             )
         else:
             try:
@@ -408,79 +519,21 @@ class RealAIVerificationAdapter:
         try:
             with self._lock:
                 self._ensure_models_loaded()
-                assert self._detector is not None and self._recognizer is not None
-                challenge = evaluate_active_challenge(
-                    video_path,
-                    expected_sequence,
-                    detector=self._detector,
-                    recognizer=self._recognizer,
-                    quality_assessor=self._quality_assessor,
-                )
-                temporal = self._challenge_component(challenge)
-                if challenge.status != "PASS" or challenge.reference_frame is None:
-                    early: Optional[VerificationOutcomeResponse] = None
-                    det_ok = qual_comp = None
-                    sim_score: Optional[float] = None
-                    selfie_embedding: Optional[np.ndarray] = None
-                else:
-                    early, det_ok, qual_comp, sim_score, selfie_embedding = self._match_pair(
-                        img_doc, challenge.reference_frame, passive, temporal, t_start, "challenge video frame"
-                    )
+                result = run_kyc_pipeline(img_doc, video_path, expected_sequence, self._biometric_models(), self._policy())
         except Exception as exc:
-            logger.exception("Active-challenge verification error for session %s", session_id)
+            logger.exception("Biometric pipeline error for session %s", session_id)
             return self._error_response(
-                "PROCESSING_ERROR",
-                "AI_PROCESSING_ERROR",
-                str(exc) if isinstance(exc, RuntimeError) else "Unexpected AI inference failure.",
-                latency_ms=elapsed(),
+                "PROCESSING_ERROR", "AI_PROCESSING_ERROR",
+                str(exc) if isinstance(exc, RuntimeError) else "Unexpected AI inference failure.", latency_ms=elapsed(),
             )
 
-        if challenge.status == "FAIL":
-            return self._error_response(
-                "REJECTED", "LIVENESS_CHALLENGE_FAILED", "Skipped: liveness challenge failed.", elapsed(), temporal
-            )
-        if challenge.status == "PROCESSING_ERROR":
-            return self._error_response(
-                "PROCESSING_ERROR", "LIVENESS_VIDEO_PROCESSING_ERROR", "Skipped: video could not be processed.", elapsed(), temporal
-            )
-        if challenge.status != "PASS" or challenge.reference_frame is None:
-            return self._error_response(
-                "INSUFFICIENT_EVIDENCE",
-                "LIVENESS_EVIDENCE_INSUFFICIENT",
-                "Skipped: insufficient liveness evidence.",
-                elapsed(),
-                temporal,
-            )
-        if early is not None:
-            return early
-        assert det_ok is not None and qual_comp is not None and sim_score is not None
-
-        threshold = self.cfg.identity_match_threshold
-        identity_pass = sim_score >= threshold
-        identity = ComponentCheckResult(
-            status="PASS" if identity_pass else "FAIL",
-            measurable=True,
-            score=sim_score,
-            detail=(
-                f"Cosine similarity vs threshold {threshold} (OpenCV SFace vendor default; "
-                "NOT calibrated on the target population)."
-            ),
-        )
-        policy_allows_auto_decision = self.cfg.liveness_policy == "active_challenge"
-        if not policy_allows_auto_decision:
-            status, reason = "EVIDENCE_COLLECTED", "EVIDENCE_COLLECTED_PAD_UNAVAILABLE"
-        elif not identity_pass:
-            status, reason = "REJECTED", "IDENTITY_MISMATCH"
-        elif qual_comp.status != "PASS":
-            status, reason = "EVIDENCE_COLLECTED", "QUALITY_REVIEW_REQUIRED"
-        else:
-            status, reason = "APPROVED", "APPROVED_ACTIVE_CHALLENGE_POLICY"
-
+        status, reason = self._public_outcome(result, step_up=False)
+        face_detection, image_quality, identity, passive, temporal = self._components(result)
         outcome = VerificationOutcomeResponse(
             verification_id=_new_verification_id(),
             overall_status=status,  # type: ignore[arg-type]
-            face_detection=det_ok,
-            image_quality=qual_comp,
+            face_detection=face_detection,
+            image_quality=image_quality,
             identity_similarity=identity,
             passive_anti_spoofing=passive,
             temporal_liveness=temporal,
@@ -488,9 +541,10 @@ class RealAIVerificationAdapter:
             ai_latency_ms=round(elapsed(), 2),
             executed_at=datetime.now(timezone.utc),
         )
-        if status == "APPROVED" and selfie_embedding is not None:
-            # Server-only: never serialised (private attribute); persisted as a template on dossier submit.
-            outcome.enrollment_embedding = np.asarray(selfie_embedding, dtype=np.float32).reshape(-1).tobytes()
+        outcome.pipeline_result = result.to_dict()  # server-only (spec JSON with scores and stages)
+        if status == "APPROVED" and result.live_embedding is not None:
+            # Server-only: averaged frontal-frame embedding, persisted as the template on dossier submit.
+            outcome.enrollment_embedding = np.asarray(result.live_embedding, dtype=np.float32).reshape(-1).tobytes()
         return outcome
 
     def verify_step_up(
@@ -500,30 +554,16 @@ class RealAIVerificationAdapter:
         expected_sequence: Sequence[str],
         template_embedding: np.ndarray,
     ) -> "StepUpOutcome":
-        """Payment step-up (DEC-017): active challenge + frontal frame vs enrolled template."""
+        """Payment step-up (DEC-017) on the staged pipeline: live challenge frame vs enrolled template."""
         t_start = time.perf_counter()
         now = lambda: datetime.now(timezone.utc)  # noqa: E731
         try:
             with self._lock:
                 self._ensure_models_loaded()
-                assert self._detector is not None and self._recognizer is not None
-                challenge = evaluate_active_challenge(
-                    video_path,
-                    expected_sequence,
-                    detector=self._detector,
-                    recognizer=self._recognizer,
-                    quality_assessor=self._quality_assessor,
+                result = run_step_up_pipeline(
+                    np.asarray(template_embedding, dtype=np.float32), video_path, expected_sequence,
+                    self._biometric_models(), self._policy(),
                 )
-                temporal = self._challenge_component(challenge)
-                live_embedding: Optional[np.ndarray] = None
-                if challenge.status == "PASS" and challenge.reference_frame is not None:
-                    det = self._detector.detect(
-                        challenge.reference_frame, target_size=(640, 640), resize_mode="aspect_dynamic"
-                    )
-                    if det.status == "OK" and det.selected_face is not None:
-                        emb = self._recognizer.extract_embedding(challenge.reference_frame, det.selected_face.raw_row)
-                        if emb.status == "OK" and emb.embedding is not None:
-                            live_embedding = emb.embedding
         except Exception:
             logger.exception("Step-up verification error for %s", verification_id)
             return StepUpOutcome(
@@ -534,29 +574,25 @@ class RealAIVerificationAdapter:
                 executed_at=now(),
                 latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
             )
-
-        latency = round((time.perf_counter() - t_start) * 1000.0, 2)
-        if challenge.status == "FAIL":
-            return StepUpOutcome("REJECTED", "LIVENESS_CHALLENGE_FAILED", temporal, _not_measurable("Skipped: liveness challenge failed."), now(), latency)
-        if challenge.status != "PASS" or live_embedding is None:
-            return StepUpOutcome("RETRY", "LIVENESS_EVIDENCE_INSUFFICIENT", temporal, _not_measurable("Skipped: insufficient evidence."), now(), latency)
-
-        sim = compare_embeddings(np.asarray(template_embedding, dtype=np.float32), live_embedding)
-        if sim.status != "OK" or sim.cosine_similarity is None:
-            return StepUpOutcome("RETRY", "MATCHING_FAILED", temporal, _not_measurable("Template comparison failed."), now(), latency)
-        threshold = self.cfg.identity_match_threshold
-        identity_pass = float(sim.cosine_similarity) >= threshold
+        status, reason = self._public_outcome(result, step_up=True)
+        _, _, identity, passive, temporal = self._components(result)
         identity = ComponentCheckResult(
-            status="PASS" if identity_pass else "FAIL",
-            measurable=True,
-            score=None,  # scores are not exposed to clients
-            detail="Live face compared with the enrolled template (uncalibrated vendor-default threshold).",
+            status=identity.status,
+            measurable=identity.measurable,
+            score=None,
+            detail="Live face compared with the enrolled template (uncalibrated vendor-default threshold)."
+            if identity.measurable else identity.detail,
         )
-        if self.cfg.liveness_policy != "active_challenge":
-            return StepUpOutcome("REJECTED", "PAD_REQUIRED", temporal, identity, now(), latency)
-        if not identity_pass:
-            return StepUpOutcome("REJECTED", "IDENTITY_MISMATCH", temporal, identity, now(), latency)
-        return StepUpOutcome("APPROVED", "STEP_UP_APPROVED_ACTIVE_CHALLENGE_POLICY", temporal, identity, now(), latency)
+        return StepUpOutcome(
+            status=status,
+            reason=reason,
+            temporal_liveness=temporal,
+            identity_match=identity,
+            executed_at=now(),
+            latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
+            passive_anti_spoofing=passive,
+            pipeline_result=result.to_dict(),
+        )
 
 
 @dataclass(frozen=True)
@@ -567,3 +603,5 @@ class StepUpOutcome:
     identity_match: ComponentCheckResult
     executed_at: datetime
     latency_ms: float
+    passive_anti_spoofing: Optional[ComponentCheckResult] = None
+    pipeline_result: Optional[dict[str, Any]] = None  # server-only spec JSON (scores + stages)
