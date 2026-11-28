@@ -15,6 +15,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
     with WidgetsBindingObserver {
   CameraController? camera;
   Uint8List? photo;
+  ui.Image? stillImage;
+  DocumentCorners? selection;
+
   String? error;
   bool opening = false;
   bool working = false;
@@ -74,6 +77,7 @@ class _PhotoCaptureState extends State<_PhotoCapture>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    stillImage?.dispose();
     cameraRun++;
     final active = camera;
     camera = null;
@@ -466,23 +470,26 @@ class _PhotoCaptureState extends State<_PhotoCapture>
       await _stopDetectionStream(controller);
       final file = await controller.takePicture();
       try {
-        Uint8List bytes;
-        if (!widget.selfie && supportsLiveDetection) {
-          final scan = await cropCardPhoto(file.path);
-          if (scan == null) {
-            if (mounted && camera == controller) {
-              setState(
-                () => error =
-                    'Bords introuvables. Placez la pièce sur un fond contrasté et reprenez la photo.',
-              );
-            }
+        final bytes = await file.readAsBytes();
+        if (!mounted || camera != controller) return;
+        if (widget.selfie) {
+          setState(() => photo = bytes);
+        } else {
+          final detected = supportsLiveDetection
+              ? await findCardCorners(file.path)
+              : null;
+          final image = await decodeImageFromList(bytes);
+          if (!mounted || camera != controller) {
+            image.dispose();
             return;
           }
-          bytes = scan.bytes;
-        } else {
-          bytes = await file.readAsBytes();
+          setState(() {
+            photo = bytes;
+            stillImage = image;
+            selection =
+                detected ?? defaultCardSelection(image.width, image.height);
+          });
         }
-        if (mounted && camera == controller) setState(() => photo = bytes);
       } finally {
         await releaseCameraFile(file.path);
       }
@@ -506,6 +513,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
     final controller = camera;
     if (working) return;
     setState(() {
+      stillImage?.dispose();
+      stillImage = null;
+      selection = null;
       photo = null;
       error = null;
     });
@@ -517,13 +527,40 @@ class _PhotoCaptureState extends State<_PhotoCapture>
   }
 
   Future<void> usePhoto() async {
-    final result = photo;
-    if (result == null || working) return;
-    setState(() => working = true);
-    final active = camera;
-    camera = null;
-    await _releaseCamera(active);
-    if (mounted) Navigator.pop(context, result);
+    final bytes = photo;
+    if (bytes == null || working) return;
+    setState(() {
+      working = true;
+      error = null;
+    });
+    try {
+      var result = bytes;
+      if (!widget.selfie) {
+        final image = stillImage!;
+        final scan = await cropCardPhoto(
+          bytes,
+          image.width,
+          image.height,
+          selection!,
+        );
+        if (!mounted) return;
+        if (scan == null) {
+          setState(() => error = 'Recadrage impossible. Reprenez la photo.');
+          return;
+        }
+        result = scan.bytes;
+      }
+      final active = camera;
+      camera = null;
+      await _releaseCamera(active);
+      if (mounted) Navigator.pop(context, result);
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Impossible de valider la photo. Réessayez.');
+      }
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
   }
 
   @override
@@ -544,7 +581,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                         ? widget.selfie
                               ? 'Placez votre visage dans le cadre'
                               : 'Cadrez votre document'
-                        : 'Vérifiez la photo',
+                        : widget.selfie
+                        ? 'Vérifiez la photo'
+                        : 'Recadrez votre pièce',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Colors.white,
@@ -560,7 +599,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                               : passport
                               ? 'Ouvrez à la page avec votre photo et les lignes de lecture en bas.'
                               : 'Placez tout le ${captureLabel.toLowerCase()} de la carte dans le cadre.'
-                        : 'Assurez-vous que le texte reste net et lisible.',
+                        : widget.selfie
+                        ? 'Assurez-vous que votre visage est net.'
+                        : 'Placez les quatre coins du cadre sur les bords du document.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Color(0xffc3d0dc),
@@ -583,7 +624,27 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                         ColoredBox(
                           color: const Color(0xff102b43),
                           child: photo != null
-                              ? Image.memory(photo!, fit: BoxFit.contain)
+                              ? widget.selfie
+                                    ? Image.memory(photo!, fit: BoxFit.contain)
+                                    : Center(
+                                        child: AspectRatio(
+                                          aspectRatio:
+                                              stillImage!.width /
+                                              stillImage!.height,
+                                          child: CardCropFrame(
+                                            corners: selection!,
+                                            onChanged: working
+                                                ? null
+                                                : (value) => setState(
+                                                    () => selection = value,
+                                                  ),
+                                            child: RawImage(
+                                              image: stillImage,
+                                              fit: BoxFit.fill,
+                                            ),
+                                          ),
+                                        ),
+                                      )
                               : controller != null &&
                                     controller.value.isInitialized
                               ? _livePreview(controller, constraints.biggest)
@@ -638,8 +699,7 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                             ),
                           ),
                         if (error != null &&
-                            photo == null &&
-                            controller != null)
+                            (photo != null || controller != null))
                           Positioned(
                             left: 20,
                             right: 20,
@@ -816,7 +876,13 @@ class _PhotoCaptureState extends State<_PhotoCapture>
               child: FilledButton.icon(
                 onPressed: working ? null : usePhoto,
                 icon: const Icon(Icons.check_rounded),
-                label: const Text('Utiliser cette photo'),
+                label: Text(
+                  widget.selfie
+                      ? 'Utiliser cette photo'
+                      : working
+                      ? 'Recadrage…'
+                      : 'Utiliser le recadrage',
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xff0872ac),
                   foregroundColor: Colors.white,
@@ -1093,4 +1159,92 @@ class _CameraGuidePainter extends CustomPainter {
       oldDelegate.face != face ||
       oldDelegate.lensDirection != lensDirection ||
       oldDelegate.iosCoordinates != iosCoordinates;
+}
+
+/// Laid out at the displayed photo's aspect ratio, excluding letterboxing.
+class CardCropFrame extends StatelessWidget {
+  const CardCropFrame({
+    super.key,
+    required this.corners,
+    required this.child,
+    this.onChanged,
+  });
+  final DocumentCorners corners;
+  final Widget child;
+  final ValueChanged<DocumentCorners>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final points = corners.toList();
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          child,
+          IgnorePointer(
+            child: CustomPaint(
+              painter: _CameraGuidePainter(
+                selfie: false,
+                corners: corners,
+                face: null,
+                lensDirection: CameraLensDirection.back,
+                iosCoordinates: false,
+              ),
+            ),
+          ),
+          for (final (index, point) in points.indexed)
+            Positioned(
+              left: point.x * bounds.maxWidth - 24,
+              top: point.y * bounds.maxHeight - 24,
+              width: 48,
+              height: 48,
+              child: GestureDetector(
+                key: ValueKey('crop-corner-$index'),
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: onChanged == null
+                    ? null
+                    : (event) {
+                        final box = context.findRenderObject() as RenderBox;
+                        final position = box.globalToLocal(
+                          event.globalPosition,
+                        );
+                        final updated = (
+                          x: (position.dx / bounds.maxWidth).clamp(0.0, 1.0),
+                          y: (position.dy / bounds.maxHeight).clamp(0.0, 1.0),
+                        );
+                        final next = switch (index) {
+                          0 => corners.copyWith(topLeft: updated),
+                          1 => corners.copyWith(topRight: updated),
+                          2 => corners.copyWith(bottomRight: updated),
+                          _ => corners.copyWith(bottomLeft: updated),
+                        };
+                        final vertices = next.toList();
+                        // Each turn must stay clockwise, including at the moved corner.
+                        for (var i = 0; i < 4; i++) {
+                          final a = vertices[i];
+                          final b = vertices[(i + 1) % 4];
+                          final c = vertices[(i + 2) % 4];
+                          final turn =
+                              (b.x - a.x) * (c.y - b.y) -
+                              (b.y - a.y) * (c.x - b.x);
+                          if (turn <= 0) return;
+                        }
+                        if (next.area > 0.01) onChanged!(next);
+                      },
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: navy,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: const SizedBox.square(dimension: 18),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }

@@ -218,3 +218,11 @@ Added confirmation for card lock/unlock, sign-out and saving a branch request. R
 - Added live image-stream document edge detection and stabilized corner overlays for ID recto/verso and passport scans; added on-device ML Kit face detection that moves the selfie oval around the detected face. Empty detections show a searching state; detector errors are explicitly surfaced. Captures remain manual and still use the camera's full-resolution still photo.
 - Added Android YUV420 → NV21 frame conversion for ML Kit and platform-specific camera rotation/preview mapping. Added the iOS face-detector resource bundle, SPM resolution pins, and required linker flags.
 - Verification: `dart analyze lib` has no errors (two existing informational notices remain); `flutter build ios --release --no-codesign` and `flutter build apk --release` succeeded. Physical-device camera alignment/runtime detection remains unverified.
+
+## 2026-11-28 · Document crop and address review
+
+Integrated still-image cropping and the existing native text readers with account opening. Added synthetic tests for cropped JPEG dimensions, unavailable text recognition, field extraction, per-side previews, upload retry, document switching and submission of corrected details after server approval.
+
+Verification on November 28 used 10 focused Flutter tests. All passed. The full suite had 38 passes and 12 failures that also failed before this change. Android release and unsigned iOS release builds succeeded. Physical-phone capture remains unverified.
+
+The capture review now supports dragging four corners and applying the crop directly to the selected side. Missing native edges open an adjustable frame on the same photo. Eleven focused Flutter tests passed, including handle movement and manual JPEG cropping.

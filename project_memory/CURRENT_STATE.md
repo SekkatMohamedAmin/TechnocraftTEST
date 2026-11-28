@@ -44,3 +44,7 @@ After an ID recto, verso, or passport page is captured and accepted (and uploade
 ## Live KYC camera guides · 2026-11-28
 
 The in-app camera now processes its real image stream for live document corners (Apple Vision on iOS; OpenCV through `document_scan` on Android) and face bounds (on-device ML Kit). The guide polygon follows detected document edges for recto, verso, and passport pages; the selfie oval follows the detected face. A searching state remains visible until a real detection arrives, and detector failures are labeled rather than shown as successful matches. This is framing assistance only; server-side KYC still makes verification decisions. iOS release and Android release builds compiled; physical-device camera alignment and detection behavior remain to be checked.
+
+## Document autofill · 2026-11-28
+
+The mobile flow lets the applicant adjust all four detected corners on the still photo. If no edges are found, the applicant can position the initial frame manually. The app crops each document side, displays the accepted crop immediately and retains it for upload retries. On-device text extraction supplies an editable identity and residence form ahead of the biometric challenge. The form carries earlier contact details forward. Handset OCR quality and live alignment still need a physical capture.

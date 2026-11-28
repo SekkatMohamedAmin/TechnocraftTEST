@@ -28,6 +28,7 @@ import 'dart:async';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui show Image;
 
 import 'app/bea_logo.dart';
 import 'app/private_visibility.dart';
