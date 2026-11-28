@@ -1,8 +1,8 @@
 part of 'main.dart';
 
 // Connected mode: the designed screens running against the FastAPI backend
-// through [BankBackend]. Only built when `API_BASE_URL` is configured; the
-// design preview (no API) never reaches this code.
+// through [BankBackend]. The API is enabled by default; the design preview
+// (empty `API_BASE_URL`) never reaches this code.
 
 typedef PhotoCapturer =
     Future<Uint8List?> Function(BuildContext context, String title);

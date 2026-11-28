@@ -1,6 +1,7 @@
 // Keep compatibility with stable Flutter SDKs.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart'
@@ -13,7 +14,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:animations/animations.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:simple_animations/simple_animations.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -24,6 +25,7 @@ import 'package:pdf/pdf.dart' show PdfColor;
 import 'dart:async';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'app/bea_logo.dart';
 import 'app/private_visibility.dart';
@@ -62,8 +64,8 @@ void main() {
       'Flaticon Uicons',
     ], await rootBundle.loadString('assets/icons/FLATICON-LICENSE.txt'));
   });
-  // Same designed screens in both modes: with API_BASE_URL they run against
-  // the FastAPI backend, otherwise as the local design preview.
+  // Same designed screens in both modes: the supplied BEA API is the default;
+  // pass an empty API_BASE_URL to use the local design preview.
   runApp(
     BeaApp(
       backend: AppConfig.apiBaseUrl.isEmpty
@@ -100,7 +102,7 @@ class _BeaAppState extends State<BeaApp> {
       live?.clear();
       live?.sessionExpired = true;
       navigator.currentState?.pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const SignIn()),
+        MaterialPageRoute(builder: (_) => const AccountLogin()),
         (_) => false,
       );
     };
@@ -163,7 +165,23 @@ class _BeaAppState extends State<BeaApp> {
         contentPadding: const EdgeInsets.all(15),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: Color(0x1a063b70)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0x1a063b70)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: teal, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xffc64444)),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xffc64444), width: 1.5),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -237,16 +255,16 @@ PageRoute<T> _bankRoute<T>(BuildContext context, Widget page) {
 Future<T?> open<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(_bankRoute<T>(context, page));
 
-void enterBank(BuildContext context) =>
-    Navigator.of(context).pushAndRemoveUntil(
-      _bankRoute<void>(context, const Banking()),
-      (_) => false,
-    );
+void enterBank(BuildContext context) => Navigator.of(
+  context,
+).pushAndRemoveUntil(_bankRoute<void>(context, const Banking()), (_) => false);
 
 AnimationStyle sheetMotion(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
     ? AnimationStyle.noAnimation
     : const AnimationStyle(
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
         duration: Duration(milliseconds: 350),
         reverseDuration: Duration(milliseconds: 250),
       );
@@ -374,16 +392,13 @@ Widget portrait(double radius) => CircleAvatar(
 
 void message(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        animationStyle: MediaQuery.disableAnimationsOf(context)
-            ? AnimationStyle.noAnimation
-            : const AnimationStyle(
-                duration: Duration(milliseconds: 300),
-                reverseDuration: Duration(milliseconds: 240),
-              ),
-        content: Text(text),
-      ),
+      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
+      snackBarAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 300),
+              reverseDuration: Duration(milliseconds: 240),
+            ),
     );
 
 Future<bool> bankPrompt(

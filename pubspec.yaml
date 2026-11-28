@@ -25,6 +25,8 @@ dependencies:
   rive: ^0.14.11
   lottie: ^3.8.2
   shimmer: ^4.0.0
+  flutter_shaders: ^0.1.3
+  simple_animations: ^5.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

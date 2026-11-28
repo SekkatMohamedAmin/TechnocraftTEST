@@ -34,6 +34,21 @@ class DemoBankBackend extends BankBackend {
   Future<void> signIn() async => _signedIn = true;
 
   @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
+
+  @override
+  Future<String> verifyLogin(String loginVerificationId) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
+
+  @override
   Future<bool> hasSession() async => _signedIn;
 
   @override

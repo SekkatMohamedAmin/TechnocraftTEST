@@ -38,7 +38,7 @@ class _PlatinumCardState extends State<PlatinumCard> {
                 tween: Tween(end: back ? 1.0 : 0.0),
                 duration: reduced
                     ? Duration.zero
-                    : const Duration(milliseconds: 440),
+                    : const Duration(milliseconds: 500),
                 curve: Curves.easeInOutCubic,
                 builder: (_, turn, _) {
                   final showBack = turn >= .5;
@@ -318,60 +318,122 @@ class _CardTilt extends StatefulWidget {
   State<_CardTilt> createState() => _CardTiltState();
 }
 
-class _CardTiltState extends State<_CardTilt> {
-  double tilt = 0;
+class _CardTiltState extends State<_CardTilt>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _settle = AnimationController.unbounded(
+    vsync: this,
+    value: 0,
+  );
+  double _dragTilt = 0;
+  bool _dragging = false;
 
-  void release() => setState(() => tilt = 0);
+  void _startDrag(DragStartDetails details) {
+    _settle.stop();
+    _dragTilt = _settle.value;
+    setState(() => _dragging = true);
+  }
+
+  void _updateDrag(DragUpdateDetails event) {
+    final width = context.size?.width ?? 1;
+    setState(
+      () =>
+          _dragTilt = (_dragTilt + 3 * event.delta.dx / width).clamp(-1.0, 1.0),
+    );
+  }
+
+  void _release(DragEndDetails? details) {
+    final width = context.size?.width ?? 1;
+    final velocity = details == null
+        ? 0.0
+        : ((details.primaryVelocity ?? 0) / width * .55)
+              .clamp(-8.0, 8.0)
+              .toDouble();
+    setState(() => _dragging = false);
+    _settle.value = _dragTilt;
+    _settle.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: .8, stiffness: 190, damping: 16),
+        _dragTilt,
+        0,
+        velocity,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return GestureDetector(
       excludeFromSemantics: true,
-      onHorizontalDragUpdate: (event) {
-        final width = context.size?.width ?? 1;
-        setState(
-          () => tilt = (tilt + 3 * event.delta.dx / width).clamp(-1.0, 1.0),
-        );
-      },
-      onHorizontalDragCancel: release,
-      onHorizontalDragEnd: (_) => release(),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: tilt),
-        duration: Duration(milliseconds: tilt == 0 ? 360 : 65),
-        curve: tilt == 0 ? Curves.easeOutBack : Curves.easeOut,
-        builder: (_, v, card) => Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.identity()
-            ..setEntry(3, 2, .0012)
-            ..rotateY(v * .14),
-          child: Stack(
-            children: [
-              card!,
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(23),
-                      gradient: LinearGradient(
-                        begin: Alignment(v - .65, -1),
-                        end: Alignment(v + .65, 1),
-                        colors: [
-                          Colors.transparent,
-                          Colors.white.withValues(
-                            alpha: .12 * v.abs().clamp(0, 1),
+      onHorizontalDragStart: _startDrag,
+      onHorizontalDragUpdate: _updateDrag,
+      onHorizontalDragCancel: () => _release(null),
+      onHorizontalDragEnd: _release,
+      child: AnimatedBuilder(
+        animation: _settle,
+        child: widget.child,
+        builder: (context, card) {
+          final v = _dragging ? _dragTilt : _settle.value;
+          final intensity = v.abs().clamp(0.0, 1.0).toDouble();
+          return Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: navy.withValues(alpha: .16 + .08 * intensity),
+                  blurRadius: 19 + 9 * intensity,
+                  offset: Offset(v * 2, 8 - 1.5 * intensity),
+                ),
+              ],
+            ),
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, .0012)
+                ..rotateY(v * .14),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
+                  children: [
+                    card!,
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Transform.translate(
+                          offset: Offset(v * 3, v * 1.2),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment(v - .65, -1),
+                                end: Alignment(v + .65, 1),
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.white.withValues(
+                                    alpha: .1 * intensity,
+                                  ),
+                                  const Color(
+                                    0xff39c9ee,
+                                  ).withValues(alpha: .13 * intensity),
+                                  Colors.transparent,
+                                ],
+                                stops: const [0, .43, .57, 1],
+                              ),
+                            ),
                           ),
-                          Colors.transparent,
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-        child: widget.child,
+            ),
+          );
+        },
       ),
     );
   }

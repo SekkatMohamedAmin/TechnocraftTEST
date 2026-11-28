@@ -19,6 +19,14 @@ abstract class BankBackend {
   /// Development sign-in (`POST /api/v1/auth/dev-login`). Not a PIN or
   /// biometric authentication.
   Future<void> signIn();
+
+  /// Server-directed biometric login: identifier → challenge → video → token.
+  Future<LivenessChallenge> createLoginChallenge(String identifier);
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  );
+  Future<String> verifyLogin(String loginVerificationId);
   Future<bool> hasSession();
   Future<void> signOut();
   String get userLabel;

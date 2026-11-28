@@ -1,6 +1,8 @@
 // Match the Material API used by the stable Flutter target.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../app/bea_logo.dart';
 import '../../app/theme.dart';
@@ -96,7 +98,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
         );
       }
       setState(() => _result = response);
-      if (response['status'] == 'AUTHORIZED') widget.onAuthorized?.call();
+      if (response['status'] == 'AUTHORIZED') {
+        HapticFeedback.lightImpact();
+        widget.onAuthorized?.call();
+      }
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
@@ -298,19 +303,28 @@ class _PaymentScreenState extends State<PaymentScreen> {
         if (_error != null) ...[
           const SizedBox(height: 15),
           Reveal(
-            child: Semantics(
-              liveRegion: true,
-              child: _PaymentOutcome(
-                title: _uncertain
-                    ? 'Confirmation en attente'
-                    : _blocked
-                    ? 'Paiement bloqué'
-                    : 'Autorisation indisponible',
-                message: _error!,
-                icon: _uncertain ? Icons.schedule : Icons.block_outlined,
-                color: _uncertain ? BeaColors.navy : BeaColors.alert,
-              ),
-            ),
+            child:
+                Semantics(
+                      liveRegion: true,
+                      child: _PaymentOutcome(
+                        title: _uncertain
+                            ? 'Confirmation en attente'
+                            : _blocked
+                            ? 'Paiement bloqué'
+                            : 'Autorisation indisponible',
+                        message: _error!,
+                        icon: _uncertain
+                            ? Icons.schedule
+                            : Icons.block_outlined,
+                        color: _uncertain ? BeaColors.navy : BeaColors.alert,
+                      ),
+                    )
+                    .animate(key: ValueKey(_error))
+                    .shakeX(
+                      duration: const Duration(milliseconds: 360),
+                      hz: 3,
+                      amount: 4,
+                    ),
           ),
           if (_needsVerification && widget.onVerify != null)
             TextButton(
@@ -364,10 +378,8 @@ class _PaymentBrand extends StatelessWidget {
   const _PaymentBrand();
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: const BeaLogo(size: 44),
-  );
+  Widget build(BuildContext context) =>
+      Align(alignment: Alignment.centerLeft, child: const BeaLogo(size: 44));
 }
 
 class _PaymentOutcome extends StatelessWidget {

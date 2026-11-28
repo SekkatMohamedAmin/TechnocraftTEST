@@ -53,6 +53,20 @@ class FakeBank extends BankBackend {
   }
 
   @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      throw UnsupportedError('Login challenge is not used in this test.');
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async => throw UnsupportedError('Login video is not used in this test.');
+
+  @override
+  Future<String> verifyLogin(String loginVerificationId) async =>
+      throw UnsupportedError('Login verification is not used in this test.');
+
+  @override
   Future<bool> hasSession() async => signedIn;
   @override
   Future<void> signOut() async => signedIn = false;
@@ -244,7 +258,10 @@ void main() {
     await tapText(tester, 'Capturer le verso');
     await tapText(tester, 'Continuer');
     expect(find.text('Défi de vivacité'), findsOneWidget);
-    expect(find.textContaining('modèle de démonstration, non validé'), findsWidgets);
+    expect(
+      find.textContaining('modèle de démonstration, non validé'),
+      findsWidgets,
+    );
   }
 
   testWidgets('sign-in is a labelled development login, not PIN or Face ID', (

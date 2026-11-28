@@ -378,7 +378,7 @@ class AccountReady extends StatelessWidget {
                 children: [
                   const Align(
                     alignment: Alignment.centerRight,
-                    child: BeaLogo(size: 36),
+                    child: BeaLogo(size: 36, heroTag: beaBrandHeroTag),
                   ),
                   const Center(child: ApprovalSeal(size: 124, color: green)),
                   const SizedBox(height: 22),

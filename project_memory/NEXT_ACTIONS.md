@@ -12,6 +12,7 @@ Prioritized tasks with measurable acceptance criteria.
 ## 2. [P0] Server-side hardening from the security review
 - **Default environment**: `app_env` defaults to `"development"`, which opens CORS and dev-login too easily.
 - **Audit durability**: some payment audit events are lost on rollback.
+- **Backend parity**: mirror the deployed biometric login challenge/video/verify routes in the checked-in FastAPI source before running the app against a locally launched backend.
 - **Scores**: stop returning raw similarity scores to clients.
 - **Media sweeper**: purge challenge videos from sessions that are never revisited.
 - **Acceptance**: each item has a negative test, and the full suite passes.
@@ -20,7 +21,7 @@ Prioritized tasks with measurable acceptance criteria.
 - Add a post-enrollment verification for payments (a challenge plus a match against the enrolled template), so a payment no longer has to happen inside the KYC session before `/submit`. This needs users/accounts and enrollment (`biometric_templates`).
 
 ## 4. [P0] Flutter golden path against the real API (owner: Boukhari Abdallah Yasser, app at repo root)
-- Coordinate with the owner: add the challenge UI, video recording and raw-body `PUT` upload, then verify and pay (`docs/API_CONTRACT.md` §2.6a, 2.6b, 6.2; `KI-21`). Confirm `assets/face.jpg` provenance (`KI-20`). Run `flutter analyze` / `flutter test` on a machine with the Flutter SDK.
+- Coordinate with the owner: add the challenge UI, video recording and raw-body `PUT` upload, then verify and pay (`docs/API_CONTRACT.md` §2.6a, 2.6b, 6.2; `KI-21`). Confirm `assets/face.jpg` provenance (`KI-20`). `dart analyze lib` now runs without errors; run Flutter tests and build/device validation on Android/iOS.
 
 ## 5. [Governance] PAD licensing (`KI-08`) and evaluation dataset (`KI-04`)
 

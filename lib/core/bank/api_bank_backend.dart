@@ -27,8 +27,10 @@ class ApiBankBackend extends BankBackend {
   @override
   bool get isLive => true;
 
+  String _userLabel = devUser;
+
   @override
-  String get userLabel => devUser;
+  String get userLabel => _userLabel;
 
   static String _id(String value) => Uri.encodeComponent(value);
 
@@ -40,6 +42,41 @@ class ApiBankBackend extends BankBackend {
     );
     final session = DevSession.fromJson(json, devUser);
     await _store.saveSession(token: session.token, userId: session.userId);
+  }
+
+  @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      _challenge(
+        await _api.post(
+          '/api/v1/auth/login/challenge',
+          body: {'identifier': identifier},
+        ),
+        idKey: 'login_verification_id',
+      );
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async {
+    await _api.putBytes(
+      '/api/v1/auth/login/${_id(loginVerificationId)}/video',
+      bytes: video.bytes,
+      contentType: video.contentType,
+    );
+  }
+
+  @override
+  Future<String> verifyLogin(String loginVerificationId) async {
+    final json = await _api.post(
+      '/api/v1/auth/login/verify',
+      body: {'login_verification_id': loginVerificationId},
+    );
+    final userId = _string(json, 'user_id');
+    final session = DevSession.fromJson(json, userId);
+    _userLabel = session.userId;
+    await _store.saveSession(token: session.token, userId: session.userId);
+    return session.userId;
   }
 
   @override

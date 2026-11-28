@@ -507,7 +507,7 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
   ```powershell
   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
   ```
-- **Base URL by client environment** (make configurable via `--dart-define=API_BASE_URL=...`; never hardcode an IP):
+- **Base URL by client environment** (configurable via `--dart-define=API_BASE_URL=...`; Flutter currently defaults to the connected BEA server at `http://10.80.32.133:8000`):
   - **Android Emulator**: `http://10.0.2.2:8000`
   - **iOS Simulator / Localhost Desktop**: `http://127.0.0.1:8000`
   - **Physical Device or Another Laptop on LAN**: `http://<HOST_LAN_IP>:8000` (ensure Windows Firewall allows inbound TCP `8000` on private network).
@@ -515,11 +515,13 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 ---
 
 ## 7. Planned / Not Yet Implemented Endpoints
-The following endpoints from the initial project plan are **NOT implemented** and must not be called by Flutter:
-- `POST /api/v1/auth/login` (biometric login) & `POST /api/v1/auth/login-pin`
+The checked-in local backend does not currently implement the deployed server's biometric login routes. The mobile app is configured to use the supplied running BEA server, whose OpenAPI advertises `POST /api/v1/auth/login/challenge`, `PUT /api/v1/auth/login/{login_verification_id}/video`, and `POST /api/v1/auth/login/verify`. Keep the local backend and this contract in sync before switching the app to a locally launched backend.
+
+The following planned endpoints remain **NOT implemented** in the checked-in backend:
+- `POST /api/v1/auth/login-pin`
 - `POST /api/v1/biometric/verify` (replaced by the payment step-up flow in Section 8)
 - `GET /api/v1/audit/events` (audit log viewer)
-- Real registration / PIN / biometric login: sign-in is still `dev-login` only.
+- Local backend sign-in is still `dev-login` only; the connected server provides biometric login.
 
 ---
 

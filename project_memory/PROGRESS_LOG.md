@@ -1,5 +1,10 @@
 # Progress Log
 
+## 2026-11-28 — Connect mobile app to deployed BEA server
+- Set the Flutter API default to `http://10.80.32.133:8000` with `API_BASE_URL` build-time override. The server health endpoint returned 200 and OpenAPI advertised biometric login challenge, video upload, and verification routes.
+- Existing-account login now requests the server challenge, records the guided live front-camera video, uploads it, and stores the returned bearer token after verification.
+- The checked-in FastAPI backend still lacks those deployed biometric login routes; its contract documents this difference. A real login/camera verification and device build were not exercised in this environment.
+
 ## 2026-11-26 — Infrastructure Adaptation: CPU-First Local + Optional Kaggle Workflow
 - Adapted development and evaluation workflow for 16 GB RAM CPU-first local execution (no CUDA, PyTorch GPU, or `onnxruntime-gpu`), using **OpenCV DNN CPU** for the initial YuNet + SFace prototype.
 - Created `notebooks/README.md` establishing that exploratory/Kaggle notebooks live in `notebooks/` while all reusable AI logic stays in `ai/`.
