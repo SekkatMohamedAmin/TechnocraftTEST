@@ -1,5 +1,7 @@
 # Current State
 
+- Live biometric recording now waits for AI confirmation of each pose. The recording limit still applies to the whole clip. An incomplete clip is discarded and the user can retry. Physical-device validation is pending.
+
 **Last Updated**: 2026-11-28
 **Current Phase**: Production Staff Operations Portal (`feature/staff-portal-prod`): ABAC + agent provisioning, full search/filter/sort, live onboarding & login SSE telemetry, document/MRZ inspection, threshold calibration tooling, mobile MP4 timestamp fix, on-device live KYC framing guides (`origin/front` `cb6daec` merged), and production-ready real-time AI head-turn coaching + HTTP/HTTPS release config.
 

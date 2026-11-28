@@ -177,12 +177,17 @@ class ApiBankBackend extends BankBackend {
     authenticated: true,
   );
 
+  @override
+  LivenessGuidanceSession loginGuidanceSession(String verificationId) =>
+      openLoginGuidanceSession(_api, verificationId);
+
   static LivenessGuidanceSession openLoginGuidanceSession(
     ApiClient api,
     String loginVerificationId,
   ) => ApiGuidanceSession(
     api: api,
-    guidePath: '/api/v1/auth/login/${Uri.encodeComponent(loginVerificationId)}/guide',
+    guidePath:
+        '/api/v1/auth/login/${Uri.encodeComponent(loginVerificationId)}/guide',
     authenticated: false,
   );
 

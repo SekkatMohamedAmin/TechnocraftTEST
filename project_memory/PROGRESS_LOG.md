@@ -1,5 +1,10 @@
 # Progress Log
 
+## 2026-11-28 — Pose-confirmed biometric recording
+
+- Removed timer-driven pose advancement and progress from the shared recorder. Wired both connected login entry points to the existing live guidance API.
+- Targeted Flutter suites reported 27 passes and six failures. The failures expected a wallet loading indicator or demo-login labels. Live camera behavior remains pending device validation.
+
 ## 2026-11-28 — Coherent ID-First Onboarding & Combined OCR+MRZ Autofill
 - Reordered `AccountOpening` (`lib/onboarding.dart`) into the logical KYC sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (unified form pre-filled from both on-device `readCardFields()` and server `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/connected.dart`, `lib/verification.dart`).
 - Replaced the duplicate post-SMS `AddressVerificationScreen` with `TextEditingController`-backed autofill right inside Étape 2 (resetting document-derived fields cleanly when switching between Carte nationale and Passeport while retaining contact preferences). Updated `lib/preview.dart`, `test/connected_design_test.dart`, and `test/widget_test.dart` (`CustomerNumber` also forwarded to `AccountReady`).
