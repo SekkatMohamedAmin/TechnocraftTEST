@@ -1,3 +1,5 @@
 import 'dart:io';
 
-List<int>? zlibEncodeFast(List<int> bytes) => const ZLibCodec(level: 1).encode(bytes);
+final ZLibCodec _fastZlib = ZLibCodec(level: 1);
+
+List<int>? zlibEncodeFast(List<int> bytes) => _fastZlib.encode(bytes);
