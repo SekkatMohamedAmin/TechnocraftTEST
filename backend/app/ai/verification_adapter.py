@@ -626,6 +626,83 @@ class RealAIVerificationAdapter:
             message=res.message,
         )
 
+    def validate_document_card(self, image_path: Path, side: str) -> dict[str, Any]:
+        """Validate an uploaded ID card/passport image using real YuNet + QualityAssessor.
+
+        Returns real extracted metadata (normalized portrait_bbox, quality, face_score)
+        or raises ValueError with a user-facing message when the card is invalid.
+        """
+        img = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+        if img is None or img.size == 0:
+            raise ValueError("Document illisible. Veuillez reprendre la photo de la carte.")
+        h, w = img.shape[:2]
+        if side == "front":
+            with self._lock:
+                self._ensure_models_loaded()
+                assert self._detector is not None
+                det = self._detector.detect(img, resize_mode="aspect_dynamic")
+                if det.status == "NO_FACE" or det.selected_face is None:
+                    raise ValueError(
+                        "Document invalide : aucun visage détecté sur le recto. Veuillez reprendre la photo de la carte."
+                    )
+                if det.status == "MULTIPLE_FACES":
+                    areas = [max(0.0, float(f.bbox[2]) * float(f.bbox[3])) for f in det.faces]
+                    main_area = max(areas) if areas else 0.0
+                    if main_area <= 0.0 or any(a > 0.30 * main_area for a in areas if a < main_area):
+                        raise ValueError(
+                            "Document invalide : plusieurs visages détectés. Cadrez uniquement votre pièce d'identité."
+                        )
+                    best_idx = max(range(len(det.faces)), key=lambda i: areas[i])
+                    from ai.detection.face_detector import DetectionResult
+
+                    det = DetectionResult(
+                        status="OK",
+                        face_count=1,
+                        faces=[det.faces[best_idx]],
+                        selected_face=det.faces[best_idx],
+                        input_size=det.input_size,
+                        resize_mode=det.resize_mode,
+                        latency_ms=det.latency_ms,
+                    )
+                face = det.selected_face
+                assert face is not None
+                face_area_ratio = (float(face.bbox[2]) * float(face.bbox[3])) / float(max(1, w * h))
+                if face_area_ratio > 0.20:
+                    raise ValueError(
+                        "Document invalide : le visage est trop grand pour une carte. Cadrez toute la carte."
+                    )
+                qual = document_quality_assessor().assess(img, det)
+                if qual.decision == "RETAKE_REQUIRED":
+                    raise ValueError(
+                        "Photo du document floue ou mal éclairée. Reprenez la photo bien à plat."
+                    )
+                bx, by, bw, bh = face.bbox
+                return {
+                    "side": "front",
+                    "quality": qual.decision,
+                    "face_score": round(float(face.score), 4),
+                    "portrait_bbox": [
+                        round(max(0.0, float(bx) / w), 4),
+                        round(max(0.0, float(by) / h), 4),
+                        round(min(1.0, float(bw) / w), 4),
+                        round(min(1.0, float(bh) / h), 4),
+                    ],
+                }
+
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        mean_luma = float(np.mean(gray))
+        lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        if mean_luma < 35.0 or mean_luma > 248.0 or lap_var < 12.0:
+            raise ValueError(
+                "Verso illisible (flou ou manque de lumière). Reprenez la photo du verso."
+            )
+        return {
+            "side": "back",
+            "quality": "ACCEPTABLE",
+            "sharpness": round(lap_var, 2),
+            "brightness": round(mean_luma, 1),
+        }
+
 
 @dataclass(frozen=True)
 class StepUpOutcome:

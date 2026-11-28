@@ -1,6 +1,8 @@
-"""Backend integration tests for Phase 4 server-side MRZ OCR on document upload."""
+"""Backend integration tests for Phase 4 MRZ OCR & real card validation on document upload."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -9,8 +11,18 @@ from fastapi.testclient import TestClient
 from ai.ocr.mrz import compute_mrz_check_digit, parse_mrz_lines
 from ai.ocr.tesseract_mrz import MRZExtractionResult
 
+_SYNTHETIC_FACE = Path(__file__).resolve().parents[2] / "data" / "synthetic" / "person_a_1.jpg"
 
-def _png_bytes() -> bytes:
+
+def _textured_back_png() -> bytes:
+    rng = np.random.default_rng(42)
+    img = rng.integers(140, 230, size=(300, 500, 3), dtype=np.uint8)
+    ok, buf = cv2.imencode(".png", img)
+    assert ok
+    return buf.tobytes()
+
+
+def _blank_png() -> bytes:
     img = np.full((300, 500, 3), 240, dtype=np.uint8)
     ok, buf = cv2.imencode(".png", img)
     assert ok
@@ -35,7 +47,24 @@ def _sample_mrz() -> MRZExtractionResult:
     return MRZExtractionResult(status="PARSED", detail="Extracted TD1 MRZ", fields=fields)
 
 
-def test_national_id_back_upload_attaches_mrz_data(client: TestClient, monkeypatch) -> None:
+def test_invalid_front_card_rejected_422(client: TestClient) -> None:
+    onb = client.post("/api/v1/auth/onboarding-session")
+    assert onb.status_code == 201
+    headers = {"Authorization": f"Bearer {onb.json()['access_token']}"}
+
+    sess = client.post("/api/v1/kyc/sessions", json={}, headers=headers)
+    sid = sess.json()["session_id"]
+
+    bad = client.put(
+        f"/api/v1/kyc/sessions/{sid}/documents/front?document_type=national_id",
+        content=_blank_png(),
+        headers={**headers, "Content-Type": "image/png"},
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "INVALID_DOCUMENT_CARD"
+
+
+def test_national_id_back_upload_attaches_mrz_and_card_validation(client: TestClient, monkeypatch) -> None:
     onb = client.post("/api/v1/auth/onboarding-session")
     assert onb.status_code == 201
     headers = {"Authorization": f"Bearer {onb.json()['access_token']}"}
@@ -44,22 +73,23 @@ def test_national_id_back_upload_attaches_mrz_data(client: TestClient, monkeypat
     assert sess.status_code == 201
     sid = sess.json()["session_id"]
 
-    png = _png_bytes()
     r_front = client.put(
         f"/api/v1/kyc/sessions/{sid}/documents/front?document_type=national_id",
-        content=png,
-        headers={**headers, "Content-Type": "image/png"},
+        content=_SYNTHETIC_FACE.read_bytes(),
+        headers={**headers, "Content-Type": "image/jpeg"},
     )
-    assert r_front.status_code == 200
+    assert r_front.status_code == 200, r_front.text
+    front_val = r_front.json()["document_metadata"]["card_validations"]["front"]
+    assert len(front_val["portrait_bbox"]) == 4
 
     monkeypatch.setattr("app.services.kyc_service.extract_mrz_from_image", lambda path: _sample_mrz())
 
     r_back = client.put(
         f"/api/v1/kyc/sessions/{sid}/documents/back?document_type=national_id",
-        content=png,
+        content=_textured_back_png(),
         headers={**headers, "Content-Type": "image/png"},
     )
-    assert r_back.status_code == 200
+    assert r_back.status_code == 200, r_back.text
     body = r_back.json()
     assert body["state"] == "DOCUMENTS_SUBMITTED"
     mrz = body["document_metadata"]["mrz_data"]
@@ -86,10 +116,10 @@ def test_passport_upload_graceful_when_tesseract_unavailable(client: TestClient,
 
     r_front = client.put(
         f"/api/v1/kyc/sessions/{sid}/documents/front?document_type=passport",
-        content=_png_bytes(),
-        headers={**headers, "Content-Type": "image/png"},
+        content=_SYNTHETIC_FACE.read_bytes(),
+        headers={**headers, "Content-Type": "image/jpeg"},
     )
-    assert r_front.status_code == 200
+    assert r_front.status_code == 200, r_front.text
     body = r_front.json()
     assert body["state"] == "DOCUMENTS_SUBMITTED"
     assert body["document_metadata"]["mrz_data"]["status"] == "UNAVAILABLE"

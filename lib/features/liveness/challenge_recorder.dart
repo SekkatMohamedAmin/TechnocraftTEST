@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:camera/camera.dart';
 // Keep compatibility with stable Flutter SDKs.
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../app/bea_logo.dart';
@@ -179,9 +180,11 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
     });
     try {
       final cameras = await availableCameras();
-      final front = cameras
-          .where((c) => c.lensDirection == CameraLensDirection.front)
-          .firstOrNull;
+      final front =
+          cameras
+              .where((c) => c.lensDirection == CameraLensDirection.front)
+              .firstOrNull ??
+          (kIsWeb ? cameras.firstOrNull : null);
       if (front == null) {
         throw CameraException('noFrontCamera', null);
       }

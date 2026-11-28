@@ -157,6 +157,7 @@ async def upload_kyc_document_image(
     content_type: Annotated[str | None, Header()] = None,
     content_length: Annotated[int | None, Header(ge=0)] = None,
     db: Session = Depends(get_db),
+    adapter: VerificationAdapter = Depends(get_verification_adapter),
     current_user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
 ) -> KYCSessionResponse:
@@ -176,7 +177,7 @@ async def upload_kyc_document_image(
     )
     try:
         return await run_in_threadpool(
-            kyc_service.attach_document_image, db, session_id, actor, side, document_type, media, cfg
+            kyc_service.attach_document_image, db, session_id, actor, side, document_type, media, cfg, adapter
         )
     except BaseException:
         delete_media(media.path)

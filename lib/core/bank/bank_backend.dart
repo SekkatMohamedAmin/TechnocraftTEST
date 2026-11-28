@@ -106,12 +106,14 @@ class KycSession {
     required this.state,
     this.permittedNextActions = const [],
     this.reason,
+    this.documentMetadata,
   });
   final String id, state;
   final List<String> permittedNextActions;
 
   /// `verification_result.reason` once verification ran.
   final String? reason;
+  final Map<String, dynamic>? documentMetadata;
 
   bool allows(String action) => permittedNextActions.contains(action);
 }

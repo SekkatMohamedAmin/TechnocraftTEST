@@ -22,12 +22,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
+import cv2
 import numpy as np
 
 from ai.detection.face_detector import DetectedFace, DetectionResult, FaceDetector
 from ai.liveness.active_challenge import ActiveChallengeConfig, ActiveChallengeResult, evaluate_active_challenge
 from ai.liveness.passive_pad import PassiveAntiSpoofing
 from ai.matching.similarity import compare_embeddings
+from ai.models.manifest import capture_reproducibility_metadata, verify_model_integrity
 from ai.pipeline.decision_engine import DecisionInputs, DecisionPolicy, DecisionResult, decide
 from ai.quality.quality_assessor import QualityAssessor, QualityResult
 from ai.recognition.face_recognizer import FaceRecognizer
@@ -72,10 +74,26 @@ class BiometricModels:
     selfie_quality: QualityAssessor
     document_quality: QualityAssessor
     pad: Optional[PassiveAntiSpoofing]
+    reproducibility: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, model_dir: str | Path, pad_enabled: bool = True) -> "BiometricModels":
+    def load(
+        cls,
+        model_dir: str | Path,
+        pad_enabled: bool = True,
+        verify_integrity: bool = False,
+        deterministic_cpu: bool = False,
+    ) -> "BiometricModels":
         model_dir = Path(model_dir)
+        if deterministic_cpu:
+            cv2.setNumThreads(1)
+        integrity = verify_model_integrity(model_dir, require_pad=pad_enabled, strict=verify_integrity)
+        repro = capture_reproducibility_metadata(
+            model_dir,
+            pad_enabled=pad_enabled,
+            deterministic_cpu=deterministic_cpu,
+            integrity=integrity,
+        )
         pad: Optional[PassiveAntiSpoofing] = None
         if pad_enabled:
             pad = PassiveAntiSpoofing(model_dir)
@@ -85,6 +103,7 @@ class BiometricModels:
             selfie_quality=QualityAssessor(),
             document_quality=document_quality_assessor(),
             pad=pad,
+            reproducibility=repro,
         )
 
 
@@ -367,6 +386,7 @@ class PipelineResult:
     stages: list[StageRecord]
     live_embedding: Optional[np.ndarray]  # template candidate (never serialised)
     latency_ms: float
+    reproducibility: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -374,6 +394,7 @@ class PipelineResult:
             "stages": [s.to_dict() for s in self.stages],
             "latency_ms": round(self.latency_ms, 3),
             "pipeline_version": "dec019-staged-v1",
+            "reproducibility": self.reproducibility,
         }
 
 
@@ -385,6 +406,7 @@ def _finish(
     blocking: list[str],
     policy: DecisionPolicy,
     t_start: float,
+    reproducibility: Optional[dict[str, Any]] = None,
 ) -> PipelineResult:
     similarity: Optional[float] = None
     if reference is not None and live.embedding is not None:
@@ -412,7 +434,7 @@ def _finish(
         policy,
     )
     stages.append(StageRecord("decision", "decision_engine", "OK", decision.reason, 0.0, decision.to_dict()))
-    return PipelineResult(decision, stages, live.embedding, _ms(t_start))
+    return PipelineResult(decision, stages, live.embedding, _ms(t_start), reproducibility or {})
 
 
 def run_kyc_pipeline(
@@ -427,8 +449,16 @@ def run_kyc_pipeline(
     id_branch = process_id_image(id_image, models, policy.match_threshold)
     live = process_live_video(video_path, expected_sequence, models, liveness_threshold=policy.liveness_threshold)
     blocking = [r for r in (id_branch.blocking_reason, live.blocking_reason) if r]
-    return _finish(id_branch.stages + live.stages, id_branch.quality_score, live, id_branch.embedding,
-                   blocking, policy, t_start)
+    return _finish(
+        id_branch.stages + live.stages,
+        id_branch.quality_score,
+        live,
+        id_branch.embedding,
+        blocking,
+        policy,
+        t_start,
+        models.reproducibility,
+    )
 
 
 def run_step_up_pipeline(
@@ -443,4 +473,13 @@ def run_step_up_pipeline(
     live = process_live_video(video_path, expected_sequence, models, liveness_threshold=policy.liveness_threshold)
     stages = [StageRecord("id", "enrolled_template", "OK", "SFACE_TEMPLATE", 0.0, {"model": "sface_2021dec"})]
     blocking = [live.blocking_reason] if live.blocking_reason else []
-    return _finish(stages + live.stages, None, live, template_embedding, blocking, policy, t_start)
+    return _finish(
+        stages + live.stages,
+        None,
+        live,
+        template_embedding,
+        blocking,
+        policy,
+        t_start,
+        models.reproducibility,
+    )

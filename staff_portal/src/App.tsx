@@ -15,6 +15,126 @@ import {
 
 type Tab = "queue" | "audit" | "unlock";
 
+interface StageEntry {
+  stage?: string;
+  status?: string;
+  latency_ms?: number;
+  reason?: string;
+  detail?: string;
+  metrics?: Record<string, unknown>;
+}
+
+function statusBadgeClass(status: string | undefined): string {
+  const s = (status ?? "").toUpperCase();
+  if (s === "PASS" || s === "APPROVED" || s === "MATCH" || s === "ACCEPTABLE") return "badge badge-pass";
+  if (s === "FAIL" || s === "REJECTED" || s === "FACE_MISMATCH" || s === "RETAKE_REQUIRED") return "badge badge-fail";
+  if (s === "WARNING" || s === "MANUAL_REVIEW" || s === "REVIEW" || s === "RETRY") return "badge badge-warn";
+  return "badge";
+}
+
+function fmtScore(val: unknown): string {
+  return typeof val === "number" ? val.toFixed(4) : "N/A";
+}
+
+function renderAiDiagnostics(detail: StaffKYCSessionDetail) {
+  const pipe = detail.pipeline_result as Record<string, unknown> | null;
+  const ver = detail.verification_result as Record<string, unknown> | null;
+  const thresholds = (pipe?.thresholds as Record<string, unknown> | undefined) ?? {};
+  const stages = Array.isArray(pipe?.stages) ? (pipe.stages as StageEntry[]) : [];
+  const decision = String(pipe?.decision ?? ver?.overall_status ?? detail.state);
+  const reason = String(pipe?.reason ?? ver?.reason ?? "No verification has run yet.");
+  const bannerKind =
+    decision === "APPROVED" || decision === "MATCH"
+      ? "pass"
+      : decision === "REJECTED" || decision === "FACE_MISMATCH" || decision.includes("FAIL")
+      ? "fail"
+      : "warn";
+
+  const mrz = (detail.document_metadata?.mrz_data as Record<string, unknown> | undefined) ?? null;
+  const mrzFields = (mrz?.fields as Record<string, unknown> | undefined) ?? null;
+
+  return (
+    <div>
+      <div className={`diag-banner ${bannerKind}`}>
+        <strong>AI Diagnosis:</strong> <span className={statusBadgeClass(decision)}>{decision}</span>{" "}
+        <span>— {reason}</span>
+      </div>
+
+      {pipe && (
+        <div className="diag-grid">
+          <div className="diag-card">
+            <div className="diag-label">Face Similarity (SFace)</div>
+            <div className="diag-value">{fmtScore(pipe.face_similarity)}</div>
+            <div className="muted">Threshold: {fmtScore(thresholds.identity_match_threshold ?? 0.363)}</div>
+          </div>
+          <div className="diag-card">
+            <div className="diag-label">Passive Liveness (PAD)</div>
+            <div className="diag-value">{fmtScore(pipe.liveness_score)}</div>
+            <div className="muted">Threshold: {fmtScore(thresholds.liveness_score_threshold ?? 0.5)}</div>
+          </div>
+          <div className="diag-card">
+            <div className="diag-label">Image Quality</div>
+            <div className="diag-value">{fmtScore(pipe.quality_score)}</div>
+            <div className="muted">Minimum: {fmtScore(thresholds.minimum_quality_score ?? 0.5)}</div>
+          </div>
+        </div>
+      )}
+
+      {stages.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <h4>Stage-by-Stage AI Execution</h4>
+          <table className="audit-table">
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th>Status</th>
+                <th>Latency</th>
+                <th>Why / Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stages.map((st, idx) => (
+                <tr key={`${st.stage ?? "stage"}-${idx}`}>
+                  <td>
+                    <strong>{st.stage ?? `stage_${idx}`}</strong>
+                  </td>
+                  <td>
+                    <span className={statusBadgeClass(st.status)}>{st.status ?? "-"}</span>
+                  </td>
+                  <td>{typeof st.latency_ms === "number" ? `${st.latency_ms.toFixed(1)} ms` : "-"}</td>
+                  <td>{st.reason || st.detail || (st.metrics ? JSON.stringify(st.metrics) : "-")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {mrz && (
+        <div className="diag-banner" style={{ marginTop: 12 }}>
+          <strong>Document MRZ OCR:</strong> <span className={statusBadgeClass(String(mrz.status))}>{String(mrz.status)}</span>{" "}
+          <span>— {String(mrz.detail ?? "")}</span>
+          {mrzFields && (
+            <div className="muted" style={{ marginTop: 4 }}>
+              {String(mrzFields.surname ?? "")} {String(mrzFields.given_names ?? "")} | Doc:{" "}
+              {String(mrzFields.document_number ?? "-")} | DOB: {String(mrzFields.date_of_birth ?? "-")} | Checksum:{" "}
+              {mrzFields.checksum_valid ? "VALID" : "MISMATCH"}
+            </div>
+          )}
+        </div>
+      )}
+
+      <details className="raw-json">
+        <summary>Raw Server Pipeline &amp; Verification JSON</summary>
+        <h4>Server-Side Pipeline Result (Staff Only)</h4>
+        <pre className="json-box">{JSON.stringify(detail.pipeline_result, null, 2)}</pre>
+        <h4>Public Verification Result</h4>
+        <pre className="json-box">{JSON.stringify(detail.verification_result, null, 2)}</pre>
+      </details>
+    </div>
+  );
+}
+
 export default function App() {
   const [session, setSession] = useState<StaffTokenResponse | null>(null);
   const [username, setUsername] = useState("");
@@ -208,6 +328,9 @@ export default function App() {
                   <option value="MANUAL_REVIEW">MANUAL_REVIEW</option>
                   <option value="BIOMETRIC_APPROVED">BIOMETRIC_APPROVED</option>
                   <option value="BIOMETRIC_REJECTED">BIOMETRIC_REJECTED</option>
+                  <option value="SUBMITTED">SUBMITTED</option>
+                  <option value="DOCUMENTS_SUBMITTED">DOCUMENTS_SUBMITTED</option>
+                  <option value="BIOMETRIC_PENDING">BIOMETRIC_PENDING</option>
                 </select>
               </div>
 
@@ -243,11 +366,7 @@ export default function App() {
                     Owner: {detail.owner_user_id} | Expires: {new Date(detail.expires_at).toLocaleString()}
                   </p>
 
-                  <h4>Server-Side Pipeline Result (Staff Only)</h4>
-                  <pre className="json-box">{JSON.stringify(detail.pipeline_result, null, 2)}</pre>
-
-                  <h4>Public Verification Result</h4>
-                  <pre className="json-box">{JSON.stringify(detail.verification_result, null, 2)}</pre>
+                  {renderAiDiagnostics(detail)}
 
                   {detail.state === "MANUAL_REVIEW" && (
                     <div style={{ marginTop: 16 }}>

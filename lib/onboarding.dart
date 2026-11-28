@@ -1119,6 +1119,7 @@ class _AccountOpeningState extends State<AccountOpening> {
   KycSession? kyc;
   bool uploading = false;
   String? uploadError;
+  Uint8List? _lastCardPhoto;
 
   @override
   void dispose() {
@@ -1254,6 +1255,7 @@ class _AccountOpeningState extends State<AccountOpening> {
           ? await open<Uint8List>(context, _PhotoCapture(title: title))
           : await live.takePhoto(context, title);
       if (!mounted || photo == null) return;
+      if (mounted) setState(() => _lastCardPhoto = photo);
       if (live != null && !await upload(live, photo)) return;
       if (mounted) setState(() => captures++);
       return;
@@ -1645,17 +1647,28 @@ class _AccountOpeningState extends State<AccountOpening> {
                       ),
                     if (step == 2 && _Live.of(context) != null) ...[
                       const SizedBox(height: 14),
+                      if (_lastCardPhoto != null)
+                        _CardScanPreview(
+                          bytes: _lastCardPhoto!,
+                          scanning: uploading,
+                          error: uploadError,
+                          documentMetadata: kyc?.documentMetadata,
+                        ),
+                      const SizedBox(height: 10),
                       caption(
                         uploading
-                            ? 'Envoi du document au service bancaire…'
-                            : 'Mode connecté · session ouverte par la connexion de démonstration (serveur de développement).',
+                            ? 'Analyse IA et extraction en cours sur le serveur…'
+                            : 'Mode connecté · validation IA réelle activée.',
                       ),
                       if (uploadError != null)
                         Semantics(
                           liveRegion: true,
                           child: Text(
                             uploadError!,
-                            style: const TextStyle(color: Color(0xffc63737)),
+                            style: const TextStyle(
+                              color: Color(0xffc63737),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                     ],
@@ -1685,4 +1698,153 @@ class _AccountOpeningState extends State<AccountOpening> {
       ),
     ),
   );
+}
+
+class _CardScanPreview extends StatefulWidget {
+  const _CardScanPreview({
+    required this.bytes,
+    required this.scanning,
+    required this.error,
+    required this.documentMetadata,
+  });
+
+  final Uint8List bytes;
+  final bool scanning;
+  final String? error;
+  final Map<String, dynamic>? documentMetadata;
+
+  @override
+  State<_CardScanPreview> createState() => _CardScanPreviewState();
+}
+
+class _CardScanPreviewState extends State<_CardScanPreview>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final validations =
+        widget.documentMetadata?['card_validations'] as Map<String, dynamic>?;
+    final frontVal = validations?['front'] as Map<String, dynamic>?;
+    final rawBox = frontVal?['portrait_bbox'] as List<dynamic>?;
+    final confirmed = !widget.scanning && widget.error == null && validations != null;
+    final borderColor = widget.error != null
+        ? const Color(0xffc63737)
+        : confirmed
+        ? const Color(0xff16a34a)
+        : teal;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 190,
+          width: double.infinity,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor, width: 2),
+            color: const Color(0xff0b2340),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.memory(widget.bytes, fit: BoxFit.contain),
+                if (widget.scanning)
+                  AnimatedBuilder(
+                    animation: _controller,
+                    builder: (_, _) => CustomPaint(
+                      painter: _ScanGridPainter(_controller.value),
+                    ),
+                  ),
+                if (confirmed && rawBox != null && rawBox.length == 4)
+                  Positioned(
+                    left: (rawBox[0] as num).toDouble() * constraints.maxWidth,
+                    top: (rawBox[1] as num).toDouble() * constraints.maxHeight,
+                    width: (rawBox[2] as num).toDouble() * constraints.maxWidth,
+                    height: (rawBox[3] as num).toDouble() * constraints.maxHeight,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: const Color(0xff22c55e),
+                          width: 2,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  left: 8,
+                  bottom: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xcc092642),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      widget.scanning
+                          ? 'Scan IA & extraction…'
+                          : widget.error != null
+                          ? 'Carte refusée — reprenez la photo'
+                          : 'Confirmé · Qualité ${frontVal?['quality'] ?? 'OK'}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScanGridPainter extends CustomPainter {
+  const _ScanGridPainter(this.progress);
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = const Color(0x3300a9ce)
+      ..strokeWidth = 1;
+    const step = 18.0;
+    for (double x = 0; x < size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y < size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+    final y = progress * size.height;
+    final beamPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x0000a9ce), Color(0xcc00e5ff), Color(0x0000a9ce)],
+      ).createShader(Rect.fromLTWH(0, y - 14, size.width, 28));
+    canvas.drawRect(Rect.fromLTWH(0, y - 14, size.width, 28), beamPaint);
+  }
+
+  @override
+  bool shouldRepaint(_ScanGridPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

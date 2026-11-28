@@ -296,6 +296,7 @@ class ApiBankBackend extends BankBackend {
   static KycSession _session(Map<String, dynamic> json) {
     final actions = json['permitted_next_actions'];
     final result = json['verification_result'];
+    final docMeta = json['document_metadata'];
     return KycSession(
       id: _string(json, 'session_id'),
       state: _string(json, 'state'),
@@ -303,6 +304,7 @@ class ApiBankBackend extends BankBackend {
           ? [for (final a in actions) '$a']
           : const [],
       reason: result is Map ? result['reason']?.toString() : null,
+      documentMetadata: docMeta is Map<String, dynamic> ? docMeta : null,
     );
   }
 

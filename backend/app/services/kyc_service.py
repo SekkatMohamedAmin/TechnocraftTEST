@@ -783,6 +783,7 @@ def attach_document_image(
     document_type: str,
     media: StoredMedia,
     cfg: Settings = default_settings,
+    adapter: Optional[VerificationAdapter] = None,
 ) -> KYCSessionResponse:
     """Bind an uploaded ID image side; move to DOCUMENTS_SUBMITTED once all required sides exist.
 
@@ -791,12 +792,31 @@ def attach_document_image(
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     _require_document_uploadable(db, session, side, document_type, actor_user_id)
 
+    card_validation: Optional[dict] = None
+    if adapter is not None and hasattr(adapter, "validate_document_card"):
+        try:
+            card_validation = adapter.validate_document_card(media.path, side)
+        except ValueError as exc:
+            raise MediaValidationError("INVALID_DOCUMENT_CARD", str(exc)) from exc
+
     media_state = dict(session.document_media or {})
     sides = dict(media_state.get("sides") or {})
     replaced_key = sides.get(side)
     sides[side] = media.storage_key
     now = _utcnow()
     session.document_media = {**media_state, "document_type": document_type, "sides": sides}
+    existing_meta = dict(session.document_metadata or {})
+    validations = dict(existing_meta.get("card_validations") or {})
+    if card_validation is not None:
+        validations[side] = card_validation
+    session.document_metadata = {
+        **existing_meta,
+        "document_type": document_type,
+        "document_country": "DZ",
+        "source": "upload",
+        "sides_received": sorted(sides),
+        **({"card_validations": validations} if validations else {}),
+    }
     required = DOCUMENT_REQUIRED_SIDES[document_type]
     complete = all(sides.get(s) for s in required)
     if complete:
@@ -821,10 +841,7 @@ def attach_document_image(
                 mrz_payload = {"status": "ERROR", "detail": "Unexpected MRZ extraction failure.", "fields": None}
         session.state = KYCState.DOCUMENTS_SUBMITTED.value
         session.document_metadata = {
-            "document_type": document_type,
-            "document_country": "DZ",
-            "source": "upload",
-            "sides_received": sorted(sides),
+            **dict(session.document_metadata or {}),
             "recorded_at": now.isoformat(),
             **({"mrz_data": mrz_payload} if mrz_payload is not None else {}),
         }
