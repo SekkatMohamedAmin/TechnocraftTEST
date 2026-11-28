@@ -6,7 +6,7 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "sqlite:///./bea_kyc.db"
     kyc_session_ttl_minutes: int = 30
+    # Sessions held for a human reviewer are exempt from the onboarding TTL, but only for this long
+    # (counted from the last session update); then they expire and their biometric data is purged.
+    manual_review_retention_days: int = Field(default=7, ge=1, le=90)
     # Private, server-controlled temporary media storage (never served; files deleted after verification)
     biometric_storage_dir: Path = _REPO_ROOT / "backend" / "private_biometric_tmp"
 

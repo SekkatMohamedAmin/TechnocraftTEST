@@ -101,9 +101,10 @@ def decide_kyc(
     payload: StaffDecisionRequest,
     db: Session = Depends(get_db),
     staff: AuthenticatedStaff = Depends(get_current_staff_user),
+    cfg: Settings = Depends(get_settings),
 ) -> StaffDecisionResponse:
     return staff_service.decide_kyc_session(
-        db, session_id=session_id, staff_id=staff.staff_id, staff_role=staff.role, payload=payload
+        db, session_id=session_id, staff_id=staff.staff_id, staff_role=staff.role, payload=payload, cfg=cfg
     )
 
 

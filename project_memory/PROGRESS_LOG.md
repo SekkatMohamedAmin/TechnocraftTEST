@@ -1,5 +1,14 @@
 # Progress Log
 
+## 2026-11-28 — Manual-Review Sessions No Longer Expire Before a Decision (review H1)
+- Bug on `main`: the applicant's app polling a session in `MANUAL_REVIEW` after the 30-minute TTL flipped it to `EXPIRED`
+  and purged its media and enrollment template, so the reviewer could not decide; an approval also kept the old
+  `expires_at`, so the applicant's next call expired the approved session before dossier submission.
+- Fix: `kyc_service._is_expired()` exempts `SUBMITTED` and holds `MANUAL_REVIEW` for `manual_review_retention_days`
+  (default 7, `BEA_MANUAL_REVIEW_RETENTION_DAYS`); `staff_service.decide_kyc_session()` resets `expires_at` on APPROVE and
+  calls the new `kyc_service.purge_session_biometrics()` on REJECT; the decision route passes the request settings.
+- Tests: new `backend/tests/test_manual_review_expiry.py` (8 tests; 6 failed before the fix). Backend 103 passed.
+
 ## 2026-11-28 — AI Layer: Mobile MP4 Timestamp Fix (KI-11) and Decoder Caps (KI-18)
 - Base switched to the teammate's `origin/main` (347cbb2) on branch `feature/ai-production-readiness`; the previous local
   phase 2/3 work is kept unpushed on `backup/rami-local-phase2-3`.
