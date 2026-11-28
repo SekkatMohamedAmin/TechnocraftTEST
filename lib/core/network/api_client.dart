@@ -98,7 +98,13 @@ class ApiClient {
       }
       headers['Content-Type'] = contentType;
     }
-    if (path != '/api/v1/auth/dev-login' && token != null && token.isNotEmpty) {
+    final isPublicAuthPath =
+        path == '/api/v1/auth/dev-login' ||
+        path == '/api/v1/auth/onboarding-session' ||
+        path == '/api/v1/auth/login/challenge' ||
+        path == '/api/v1/auth/login/verify' ||
+        (path.startsWith('/api/v1/auth/login/') && path.endsWith('/video'));
+    if (!isPublicAuthPath && token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
 

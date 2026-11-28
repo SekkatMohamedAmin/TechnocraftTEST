@@ -51,6 +51,9 @@ class KYCSession(Base):
     dossier_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payment_consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     payment_consumed_by_payment_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reviewed_by_staff_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(

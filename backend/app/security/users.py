@@ -11,6 +11,7 @@ class AuthenticatedUser:
     """Logical authenticated user identity (no real personal data)."""
 
     user_id: str
+    token_use: str = "access"
 
 
 class UserDirectory(Protocol):

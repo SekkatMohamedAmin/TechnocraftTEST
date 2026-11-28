@@ -1,0 +1,213 @@
+"""Tests for Phase 3 Staff Review Portal API (DEC-020)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from app.core.errors import BackendError
+from app.models.kyc_session import KYCSession, KYCState
+from app.models.user import User
+from app.security.staff_crypto import compute_totp
+from app.services.staff_service import seed_staff_user
+
+
+def _seed_staff(db_session_factory, username: str, password: str, role: str) -> tuple[str, str]:
+    with db_session_factory() as db:
+        staff, secret = seed_staff_user(db, username=username, password=password, role=role)
+        db.commit()
+        return staff.id, secret
+
+
+def _login_staff(client: TestClient, username: str, password: str, secret: str) -> str:
+    res = client.post(
+        "/api/v1/staff/login",
+        json={
+            "username": username,
+            "password": password,
+            "totp_code": compute_totp(secret),
+        },
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["access_token"]
+
+
+def test_staff_seeding_and_totp_login(client: TestClient, db_session_factory) -> None:
+    staff_id, secret = _seed_staff(db_session_factory, "admin_one", "StrongPass!123", "ADMIN")
+    assert staff_id.startswith("stf_")
+
+    # Duplicate username must fail with 409
+    with db_session_factory() as db:
+        try:
+            seed_staff_user(db, username="ADMIN_ONE", password="StrongPass!123", role="ADMIN")
+            raise AssertionError("Expected duplicate staff username to raise BackendError")
+        except BackendError as exc:
+            assert exc.status_code == 409
+
+    # Bad password -> 401
+    bad_pw = client.post(
+        "/api/v1/staff/login",
+        json={"username": "admin_one", "password": "WrongPassword!", "totp_code": compute_totp(secret)},
+    )
+    assert bad_pw.status_code == 401
+
+    # Bad TOTP -> 401
+    bad_totp = client.post(
+        "/api/v1/staff/login",
+        json={"username": "admin_one", "password": "StrongPass!123", "totp_code": "000000"},
+    )
+    assert bad_totp.status_code == 401
+
+    # Valid login -> 200 + /me profile
+    token = _login_staff(client, "admin_one", "StrongPass!123", secret)
+    me = client.get("/api/v1/staff/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json() == {"staff_id": staff_id, "username": "admin_one", "role": "ADMIN"}
+
+
+def test_staff_and_customer_jwt_isolation(client: TestClient, db_session_factory) -> None:
+    _, secret = _seed_staff(db_session_factory, "rev_one", "StrongPass!123", "REVIEWER")
+    staff_token = _login_staff(client, "rev_one", "StrongPass!123", secret)
+
+    # Staff token must be rejected from customer endpoints
+    wallet_res = client.get("/api/v1/wallet", headers={"Authorization": f"Bearer {staff_token}"})
+    assert wallet_res.status_code == 403
+
+    # Customer dev-login token must be rejected from staff endpoints
+    cust_res = client.post("/api/v1/auth/dev-login", json={"user_id": "user_a"})
+    assert cust_res.status_code == 200
+    cust_token = cust_res.json()["access_token"]
+    assert client.get("/api/v1/staff/me", headers={"Authorization": f"Bearer {cust_token}"}).status_code == 403
+    assert client.get("/api/v1/staff/kyc/queue", headers={"Authorization": f"Bearer {cust_token}"}).status_code == 403
+
+    # Onboarding token must also be rejected from staff endpoints
+    onb_res = client.post("/api/v1/auth/onboarding-session")
+    assert onb_res.status_code == 201
+    onb_token = onb_res.json()["access_token"]
+    assert client.get("/api/v1/staff/kyc/queue", headers={"Authorization": f"Bearer {onb_token}"}).status_code == 403
+
+
+def test_staff_kyc_queue_sse_decision_and_admin_unlock(client: TestClient, db_session_factory) -> None:
+    _, rev_secret = _seed_staff(db_session_factory, "reviewer_1", "StrongPass!123", "REVIEWER")
+    _, adm_secret = _seed_staff(db_session_factory, "admin_1", "StrongPass!123", "ADMIN")
+    rev_token = _login_staff(client, "reviewer_1", "StrongPass!123", rev_secret)
+    adm_token = _login_staff(client, "admin_1", "StrongPass!123", adm_secret)
+
+    now = datetime.now(timezone.utc)
+    sess_approve_id = f"kyc_sess_{uuid.uuid4().hex[:12]}"
+    sess_reject_id = f"kyc_sess_{uuid.uuid4().hex[:12]}"
+    locked_user_id = f"usr_{uuid.uuid4().hex[:12]}"
+
+    with db_session_factory() as db:
+        db.add(
+            KYCSession(
+                id=sess_approve_id,
+                owner_user_id="user_cust_1",
+                state=KYCState.MANUAL_REVIEW.value,
+                expires_at=now + timedelta(minutes=30),
+                verification_result={"overall_status": "MANUAL_REVIEW", "reason": "QUALITY_REVIEW_REQUIRED"},
+                pipeline_result={"decision": "MANUAL_REVIEW", "face_similarity": 0.44, "liveness_score": 0.88},
+            )
+        )
+        db.add(
+            KYCSession(
+                id=sess_reject_id,
+                owner_user_id="user_cust_2",
+                state=KYCState.MANUAL_REVIEW.value,
+                expires_at=now + timedelta(minutes=30),
+                verification_result={"overall_status": "MANUAL_REVIEW", "reason": "QUALITY_REVIEW_REQUIRED"},
+                pipeline_result={"decision": "MANUAL_REVIEW", "face_similarity": 0.12, "liveness_score": 0.30},
+            )
+        )
+        db.add(
+            User(
+                id=locked_user_id,
+                customer_number="BEA-99887766",
+                email="locked@example.dz",
+                full_name="Locked Customer",
+                status="LOCKED_REVERIFY",
+                failed_biometric_logins=3,
+            )
+        )
+        db.commit()
+
+    # Queue listing returns both MANUAL_REVIEW sessions
+    q_res = client.get("/api/v1/staff/kyc/queue", headers={"Authorization": f"Bearer {rev_token}"})
+    assert q_res.status_code == 200
+    queued_ids = {item["session_id"] for item in q_res.json()}
+    assert {sess_approve_id, sess_reject_id}.issubset(queued_ids)
+
+    # Detail includes server-side pipeline_result
+    detail_res = client.get(
+        f"/api/v1/staff/kyc/sessions/{sess_approve_id}",
+        headers={"Authorization": f"Bearer {rev_token}"},
+    )
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["pipeline_result"]["face_similarity"] == 0.44
+
+    # SSE stream emits queue_update with once=true
+    sse_res = client.get(
+        "/api/v1/staff/kyc/queue/stream?state=MANUAL_REVIEW&once=true",
+        headers={"Authorization": f"Bearer {rev_token}"},
+    )
+    assert sse_res.status_code == 200
+    assert "text/event-stream" in sse_res.headers["content-type"]
+    assert "event: queue_update" in sse_res.text
+    assert sess_approve_id in sse_res.text
+
+    # Reviewer approves first session
+    approve_res = client.post(
+        f"/api/v1/staff/kyc/sessions/{sess_approve_id}/decision",
+        headers={"Authorization": f"Bearer {rev_token}"},
+        json={"decision": "APPROVE", "note": "Verified clear ID and selfie match"},
+    )
+    assert approve_res.status_code == 200, approve_res.text
+    assert approve_res.json()["state"] == "BIOMETRIC_APPROVED"
+
+    # Re-deciding an already-decided session fails with 409
+    again_res = client.post(
+        f"/api/v1/staff/kyc/sessions/{sess_approve_id}/decision",
+        headers={"Authorization": f"Bearer {adm_token}"},
+        json={"decision": "REJECT", "note": "Too late"},
+    )
+    assert again_res.status_code == 409
+
+    # Admin rejects second session
+    reject_res = client.post(
+        f"/api/v1/staff/kyc/sessions/{sess_reject_id}/decision",
+        headers={"Authorization": f"Bearer {adm_token}"},
+        json={"decision": "REJECT", "note": "Document face mismatch"},
+    )
+    assert reject_res.status_code == 200
+    assert reject_res.json()["state"] == "BIOMETRIC_REJECTED"
+
+    # Audit events include staff decisions
+    audit_res = client.get("/api/v1/staff/audit/events?limit=20", headers={"Authorization": f"Bearer {rev_token}"})
+    assert audit_res.status_code == 200
+    event_types = {ev["event_type"] for ev in audit_res.json()}
+    assert "STAFF_KYC_APPROVED" in event_types
+    assert "STAFF_KYC_REJECTED" in event_types
+
+    # Reviewer cannot unlock customer account (403); Admin can (200)
+    rev_unlock = client.post(
+        f"/api/v1/staff/users/{locked_user_id}/unlock",
+        headers={"Authorization": f"Bearer {rev_token}"},
+    )
+    assert rev_unlock.status_code == 403
+
+    adm_unlock = client.post(
+        f"/api/v1/staff/users/{locked_user_id}/unlock",
+        headers={"Authorization": f"Bearer {adm_token}"},
+    )
+    assert adm_unlock.status_code == 200
+    assert adm_unlock.json() == {"user_id": locked_user_id, "status": "ACTIVE"}
+
+    with db_session_factory() as db:
+        unlocked = db.get(User, locked_user_id)
+        assert unlocked is not None
+        assert unlocked.status == "ACTIVE"
+        assert unlocked.failed_biometric_logins == 0

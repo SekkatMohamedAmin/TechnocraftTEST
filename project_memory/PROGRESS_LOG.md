@@ -1,5 +1,13 @@
 # Progress Log
 
+## 2026-11-28 — Phase 2 & Phase 3 Complete (DEC-020: Accounts, Biometric Login & Staff Review Portal)
+- Verified AI test suite (`121 passed`) after downloading and SHA-256 verifying `MiniFASNetV2.onnx` and `MiniFASNetV1SE.onnx` in `ai/models/`.
+- Completed Phase 2 backend: `users` & `login_verifications` (`0008_users_and_biometric_login`), onboarding-scoped JWTs, `BEA-XXXXXXXX` customer numbers, biometric Face ID login challenge/verify with 3-attempt lockout (`test_accounts_and_biometric_login.py`).
+- Completed Phase 3 Staff Review Portal:
+  - Backend: `StaffUser` model (`0009_staff_users`), `kyc_sessions` review columns, `scrypt` + RFC 6238 TOTP (`staff_crypto.py`), CLI seeding (`python -m app.cli.seed_staff`), JWT isolation (`token_use="staff"`), and 8 `/api/v1/staff/*` endpoints including SSE `/kyc/queue/stream`, `pipeline_result` detail inspection, approve/reject decisions, audit events, and `ADMIN`-only customer unlock.
+  - Frontend: React + TypeScript + Vite SPA in `staff_portal/` (`npm run build` passing via `tsc -b && vite build`).
+  - Updated `docs/API_CONTRACT.md`, `backend/tests/test_migrations.py`, `backend/tests/test_api_contract.py`, and added `backend/tests/test_staff_portal_api.py`.
+
 ## 2026-11-26 — Infrastructure Adaptation: CPU-First Local + Optional Kaggle Workflow
 - Adapted development and evaluation workflow for 16 GB RAM CPU-first local execution (no CUDA, PyTorch GPU, or `onnxruntime-gpu`), using **OpenCV DNN CPU** for the initial YuNet + SFace prototype.
 - Created `notebooks/README.md` establishing that exploratory/Kaggle notebooks live in `notebooks/` while all reusable AI logic stays in `ai/`.
@@ -177,7 +185,6 @@
   - In the browser: the designed app signs in, shows the server balance and history, and the payment shows "Biométrie non enrôlée".
   - Not verified: camera recording on Android/iOS (KI-24).
 
-<<<<<<< HEAD
 ## 2026-11-27 — Phase 1: Staged Biometric Pipeline + Decision Engine (DEC-018/019/020)
 - Requirements review with the user: the new PDF is the same v1.0 team plan, now with readable diagrams.
   - Decided: liveness = challenge + MiniFASNet (demo licence); selfie = best challenge frame; scores admin-only; server MRZ OCR (Tesseract); React review portal; no app PIN; build order pipeline → accounts → portal → MRZ.
@@ -198,8 +205,6 @@
   - Fixed: M1 quality WARNING → manual review restored; M2 reference PAD crop shifting; M4 strict_pad never auto-rejects on PAD.
   - Fixed: L1 alignment on the crop; L3 error codes; L5 labels.
   - All have regression tests. Final: AI 121 passed, backend 85 passed.
-=======
-### 2026-11-27 · Mobile cards and privacy
 
+### 2026-11-27 · Mobile cards and privacy
 Added confirmation for card lock/unlock, sign-out and saving a branch request. Regression tests cover cancellation, lock and draft restoration, balance visibility and the focused phone field. The catalogue contains BEA’s four personal and two corporate Mastercards.
->>>>>>> 50756fc (Update BEA app and project files)

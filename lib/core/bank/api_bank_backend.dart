@@ -43,6 +43,61 @@ class ApiBankBackend extends BankBackend {
   }
 
   @override
+  Future<void> startOnboardingSession() async {
+    final json = await _api.post('/api/v1/auth/onboarding-session');
+    final token = _string(json, 'access_token');
+    final sub = '${json['onboarding_id'] ?? 'onboarding'}';
+    await _store.saveSession(token: token, userId: sub);
+  }
+
+  @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      _challenge(
+        await _api.post(
+          '/api/v1/auth/login/challenge',
+          body: {'identifier': identifier.trim()},
+        ),
+        idKey: 'login_verification_id',
+      );
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async {
+    await _api.putBytes(
+      '/api/v1/auth/login/${_id(loginVerificationId)}/video',
+      bytes: video.bytes,
+      contentType: video.contentType,
+    );
+  }
+
+  @override
+  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async {
+    final json = await _api.post(
+      '/api/v1/auth/login/verify',
+      body: {'login_verification_id': loginVerificationId},
+      timeout: AppConfig.uploadTimeout,
+    );
+    final token = _string(json, 'access_token');
+    final userId = _string(json, 'user_id');
+    await _store.saveSession(token: token, userId: userId);
+    return me();
+  }
+
+  @override
+  Future<UserProfile> me() async {
+    final json = await _api.get('/api/v1/auth/me');
+    return UserProfile(
+      userId: _string(json, 'user_id'),
+      customerNumber: _string(json, 'customer_number'),
+      status: _string(json, 'status'),
+      email: json['email']?.toString(),
+      fullName: json['full_name']?.toString(),
+    );
+  }
+
+  @override
   Future<bool> hasSession() async {
     final (token, _) = await _store.readSession();
     return token != null && token.isNotEmpty;
@@ -111,9 +166,16 @@ class ApiBankBackend extends BankBackend {
       '/api/v1/kyc/sessions/${_id(sessionId)}/submit',
       body: {'personal_information': personalInformation},
     );
+    final token = json['access_token'];
+    final userId = json['user_id'];
+    if (token is String && token.isNotEmpty && userId is String && userId.isNotEmpty) {
+      await _store.saveSession(token: token, userId: userId);
+    }
     return DossierSubmission(
       dossierId: _string(json, 'dossier_id'),
       biometricEnrolled: json['biometric_enrolled'] == true,
+      userId: userId?.toString(),
+      customerNumber: json['customer_number']?.toString(),
     );
   }
 

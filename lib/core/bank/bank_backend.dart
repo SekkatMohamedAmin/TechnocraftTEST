@@ -19,6 +19,14 @@ abstract class BankBackend {
   /// Development sign-in (`POST /api/v1/auth/dev-login`). Not a PIN or
   /// biometric authentication.
   Future<void> signIn();
+  Future<void> startOnboardingSession();
+  Future<LivenessChallenge> createLoginChallenge(String identifier);
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  );
+  Future<UserProfile> verifyBiometricLogin(String loginVerificationId);
+  Future<UserProfile> me();
   Future<bool> hasSession();
   Future<void> signOut();
   String get userLabel;
@@ -130,9 +138,28 @@ class DossierSubmission {
   const DossierSubmission({
     required this.dossierId,
     required this.biometricEnrolled,
+    this.userId,
+    this.customerNumber,
   });
   final String dossierId;
   final bool biometricEnrolled;
+  final String? userId;
+  final String? customerNumber;
+}
+
+class UserProfile {
+  const UserProfile({
+    required this.userId,
+    required this.customerNumber,
+    required this.status,
+    this.email,
+    this.fullName,
+  });
+  final String userId;
+  final String customerNumber;
+  final String status;
+  final String? email;
+  final String? fullName;
 }
 
 class WalletInfo {

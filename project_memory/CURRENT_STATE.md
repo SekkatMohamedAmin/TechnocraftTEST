@@ -1,36 +1,30 @@
 # Current State
 
-**Last Updated**: 2026-11-27  
-**Current Phase**: Phase 1 done (DEC-018/019): spec-§7 staged pipeline + decision engine + MiniFASNet passive PAD (demo licence); next: Phase 2 accounts + Face ID login (DEC-020)
+**Last Updated**: 2026-11-28
+**Current Phase**: Phase 3 complete (DEC-020): Staff Review Portal backend + React/Vite SPA (`staff_portal/`), following Phase 1 (DEC-018/019) and Phase 2 (accounts + biometric login).
 
-## What Currently Works (verified in session on 2026-11-27)
+## What Currently Works (verified in session on 2026-11-28)
 - **AI Workspace (`ai/.venv`)**:
   - YuNet detection, `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py` and the CPU benchmarks.
-  - Fail-closed video decoder and temporal evidence analyzer, plus the PAD evaluation framework.
-  - **New**: `ai/liveness/active_challenge.py` checks a server-issued head-turn challenge (LEFT/RIGHT/CENTER yaw sequence from 5-point landmarks), single-face frames and SFace identity consistency, and returns a frontal reference frame. It is weak liveness, NOT PAD.
-  - Tests: `ai/.venv/Scripts/python -m pytest ai/tests -q` → **86 passed**.
+  - Fail-closed video decoder, temporal evidence analyzer, active head-turn challenge (`ai/liveness/active_challenge.py`), and MiniFASNetV2/V1SE passive PAD (`ai/models/MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`).
+  - Tests: `.\ai\.venv\Scripts\python.exe -m pytest ai/tests -q` -> **121 passed**.
 - **Backend Workspace (`backend/.venv`)**:
-  - PyJWT auth and dev-only `dev-login`.
-  - KYC sessions with ownership checks and Alembic `0001..0005`.
-  - Simulated wallet and payments with replay protection and atomic debit.
-  - **New**:
-    - `POST /kyc/sessions/{id}/liveness/challenge` and `PUT /kyc/sessions/{id}/liveness/video` (raw video body, private bounded storage, deleted after verification or on session expiry).
-    - The adapter's `verify_active_challenge_session`, which matches the ID fixture against a frame from the challenge video.
-    - The `BEA_LIVENESS_POLICY` setting. With `active_challenge`, an end-to-end KYC approval followed by a successful payment is possible.
-  - Tests: from `backend/`, `PYTHONPATH="..;." .venv/Scripts/python -m pytest tests -q` → **82 passed**.
+  - PyJWT auth, dev-only `dev-login`, onboarding-scoped JWTs, `BEA-XXXXXXXX` customer accounts, biometric Face ID login (`login_verifications`, 3-attempt lockout).
+  - KYC sessions with Alembic `0001..0009`, ID image upload, active challenge + MiniFASNet passive PAD, enrollment (`biometric_templates`), and payment step-up verification.
+  - **Staff Review Portal (`/api/v1/staff/*`)**: CLI-seeded `ADMIN`/`REVIEWER` staff accounts (`python -m app.cli.seed_staff`, `scrypt` + TOTP), isolated `token_use="staff"` JWTs, SSE `/kyc/queue/stream`, `pipeline_result` session detail inspection, approve/reject decisions, audit log viewer, and `ADMIN`-only customer unlock.
+  - Tests: from `backend/`, `.\.venv\Scripts\python.exe -m pytest tests -q` -> **90 passed, 5 warnings**; `pip check` -> `No broken requirements found.`
+- **Staff Review Portal Frontend (`staff_portal/`)**:
+  - React + TypeScript + Vite SPA with TOTP login, live SSE KYC manual-review queue, `pipeline_result` inspector, approve/reject decision form, audit log tab, and admin account unlock.
+  - Build: `npm run build` (`tsc -b && vite build`) -> **passing**.
 - **Default stays fail-closed**: `BEA_LIVENESS_POLICY=strict_pad` keeps the earlier behaviour (no auto-approval, payments rejected).
 
 ## What Does Not Exist / Is Not Started Yet
-- Cleared passive anti-spoofing weights (`KI-08`).
+- Cleared passive anti-spoofing weights (`KI-08`; MiniFASNet weights are demo-only).
 - A calibrated identity threshold: `0.363` is the SFace vendor default (`KI-04`).
 - Real head-turn recordings to validate the yaw thresholds (`KI-12`).
-- ID document image upload (documents are still allowlisted fixtures).
-- Users/accounts/enrollment, `POST /auth/login`, PIN fallback, merchant QR payload, transaction history, `GET /audit/events`.
-- A separate payment step-up verification: today's payment reuses the KYC session.
-- Flutter app (from `front`) uses only the legacy fixture `/captures` flow, not the active challenge; it has not been built or tested on this machine (no Flutter SDK).
+- End-to-end verification on a physical Android/iOS device (`KI-24`).
 
 ## Blockers
-- **Flutter app location and ownership**: unknown (asked the user).
 - **PAD licensing (`KI-08`)** and **evaluation data (`KI-04`)**: governance decisions pending.
 
 ## Mobile cards and privacy · 2026-11-27

@@ -133,3 +133,7 @@ class SubmitDossierResponse(BaseModel):
     state: str
     submitted_at: datetime
     biometric_enrolled: bool = False
+    user_id: Optional[str] = None
+    customer_number: Optional[str] = None
+    access_token: Optional[str] = None
+    expires_in: Optional[int] = None

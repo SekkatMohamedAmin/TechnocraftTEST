@@ -21,6 +21,7 @@ def create_access_token(
     user_id: str,
     cfg: Settings = default_settings,
     expires_delta: timedelta | None = None,
+    token_use: str = "access",
 ) -> tuple[str, int]:
     """Create a signed short-lived JWT access token and return (token, expires_in_seconds)."""
     now = datetime.now(timezone.utc)
@@ -31,13 +32,27 @@ def create_access_token(
         "iss": _ISSUER,
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
+        "token_use": token_use,
     }
     token = jwt.encode(payload, cfg.resolve_jwt_secret(), algorithm=cfg.jwt_algorithm)
     return token, max(0, int(delta.total_seconds()))
 
 
-def decode_access_token(token: str, cfg: Settings = default_settings) -> str:
-    """Validate JWT signature, issuer, expiration, and subject; return user_id."""
+def create_onboarding_token(
+    onboarding_id: str,
+    cfg: Settings = default_settings,
+) -> tuple[str, int]:
+    """Create an anonymous session-scoped JWT for KYC onboarding only (DEC-020)."""
+    return create_access_token(
+        onboarding_id,
+        cfg=cfg,
+        expires_delta=timedelta(minutes=cfg.kyc_session_ttl_minutes),
+        token_use="onboarding",
+    )
+
+
+def decode_access_token_claims(token: str, cfg: Settings = default_settings) -> tuple[str, str]:
+    """Validate JWT signature, issuer, expiration, and subject; return (user_id, token_use)."""
     if not token or not token.strip():
         raise TokenValidationError("Empty bearer token.")
     try:
@@ -54,4 +69,13 @@ def decode_access_token(token: str, cfg: Settings = default_settings) -> str:
     sub = payload.get("sub")
     if not isinstance(sub, str) or not sub.strip():
         raise TokenValidationError("Token subject is missing.")
-    return sub
+    token_use = payload.get("token_use", "access")
+    if token_use not in ("access", "onboarding", "staff"):
+        raise TokenValidationError("Invalid token_use claim.")
+    return sub, str(token_use)
+
+
+def decode_access_token(token: str, cfg: Settings = default_settings) -> str:
+    """Validate JWT and return user_id."""
+    user_id, _ = decode_access_token_claims(token, cfg=cfg)
+    return user_id

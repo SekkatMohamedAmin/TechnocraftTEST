@@ -882,6 +882,66 @@ class _SignInState extends State<SignIn> {
     ),
   );
 
+  Future<void> _signInWithServerBiometrics() async {
+    if (_working) return;
+    final live = _Live.read(context);
+    if (live == null) return;
+    final controller = TextEditingController();
+    final identifier = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Connexion biométrique BEA'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Email ou numéro client (BEA-XXXXXXXX)',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || identifier == null || identifier.isEmpty) return;
+
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final challenge = await live.bank.createLoginChallenge(identifier);
+      if (!mounted) return;
+      final video = await live.recordChallenge(
+        context,
+        challenge,
+        'Connexion Face ID BEA',
+      );
+      if (!mounted || video == null) return;
+      await live.bank.uploadLoginVideo(challenge.id, video);
+      await live.bank.verifyBiometricLogin(challenge.id);
+      live.sessionExpired = false;
+      unawaited(live.refresh());
+      if (mounted) enterBank(context);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Connexion biométrique impossible. Réessayez.');
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Widget pinPad(BuildContext context) => Scaffold(
     appBar: AppBar(actions: const [beaHeaderLogo]),
     body: SafeArea(
@@ -998,7 +1058,7 @@ class _SignInState extends State<SignIn> {
                           style: const TextStyle(color: Color(0xffa73539)),
                         ),
                       ),
-                    if (_Live.of(context) != null)
+                    if (_Live.of(context) != null) ...[
                       const Padding(
                         padding: EdgeInsets.only(top: 8),
                         child: Text(
@@ -1007,6 +1067,13 @@ class _SignInState extends State<SignIn> {
                           style: TextStyle(color: muted, fontSize: 11),
                         ),
                       ),
+                      TextButton.icon(
+                        onPressed:
+                            _working ? null : _signInWithServerBiometrics,
+                        icon: const Icon(Icons.face_retouching_natural, size: 18),
+                        label: const Text('Connexion biométrique serveur (Face ID)'),
+                      ),
+                    ],
                   ],
                 ),
                 NumberPad(

@@ -421,11 +421,25 @@ def submit_dossier(
     dossier_id = f"kyc_dos_{uuid.uuid4().hex[:12]}"
     session.dossier_id = dossier_id
     session.state = KYCState.SUBMITTED.value
+
+    effective_user_id = actor_user_id
+    customer_number: Optional[str] = None
+    access_token: Optional[str] = None
+    expires_in: Optional[int] = None
+    if actor_user_id.startswith("onb_"):
+        from app.services.auth_service import create_account_for_onboarding
+
+        user, access_token, expires_in = create_account_for_onboarding(
+            db, session, payload.personal_information, cfg=cfg
+        )
+        effective_user_id = user.id
+        customer_number = user.customer_number
+
     enrolled = False
     if session.enrollment_embedding:
         db.execute(
             update(BiometricTemplate)
-            .where(BiometricTemplate.owner_user_id == actor_user_id, BiometricTemplate.active.is_(True))
+            .where(BiometricTemplate.owner_user_id == effective_user_id, BiometricTemplate.active.is_(True))
             .values(active=False, revoked_at=now)
             .execution_options(synchronize_session=False)
         )
@@ -433,7 +447,7 @@ def submit_dossier(
         db.add(
             BiometricTemplate(
                 id=template_id,
-                owner_user_id=actor_user_id,
+                owner_user_id=effective_user_id,
                 embedding=session.enrollment_embedding,
                 model=BIOMETRIC_TEMPLATE_MODEL,
                 source_session_id=session.id,
@@ -447,7 +461,7 @@ def submit_dossier(
             db,
             session.id,
             "BIOMETRIC_TEMPLATE_ENROLLED",
-            actor_user_id=actor_user_id,
+            actor_user_id=effective_user_id,
             resource_type="biometric_template",
             resource_id=template_id,
             details={"model": BIOMETRIC_TEMPLATE_MODEL},
@@ -461,7 +475,7 @@ def submit_dossier(
         details={
             "dossier_id": dossier_id,
             "personal_info_keys": sorted(payload.personal_information.keys()),
-            "actor_user_id": actor_user_id,
+            "actor_user_id": effective_user_id,
         },
     )
     db.commit()
@@ -471,6 +485,10 @@ def submit_dossier(
         state=session.state,
         submitted_at=now,
         biometric_enrolled=enrolled,
+        user_id=effective_user_id if customer_number is not None else None,
+        customer_number=customer_number,
+        access_token=access_token,
+        expires_in=expires_in,
     )
 
 

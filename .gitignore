@@ -1,6 +1,8 @@
 # Virtual environments & caches
 ai/.venv/
 backend/.venv/
+staff_portal/node_modules/
+staff_portal/dist/
 __pycache__/
 *.py[cod]
 .pytest_cache/

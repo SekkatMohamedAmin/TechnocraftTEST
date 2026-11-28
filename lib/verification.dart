@@ -361,11 +361,17 @@ class BiometricVerification extends StatelessWidget {
 }
 
 class AccountReady extends StatelessWidget {
-  const AccountReady({super.key, this.dossierId, this.enrolled = false});
+  const AccountReady({
+    super.key,
+    this.dossierId,
+    this.enrolled = false,
+    this.customerNumber,
+  });
 
   /// Set in connected mode with the server's `dossier_id`.
   final String? dossierId;
   final bool enrolled;
+  final String? customerNumber;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -395,8 +401,8 @@ class AccountReady extends StatelessWidget {
                       dossierId == null
                           ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
                           : enrolled
-                          ? 'Dossier $dossierId soumis. Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
-                          : 'Dossier $dossierId soumis. Le serveur n’a pas confirmé l’enrôlement biométrique.',
+                          ? 'Dossier $dossierId soumis.${customerNumber != null ? ' Numéro client : $customerNumber.' : ''} Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
+                          : 'Dossier $dossierId soumis.${customerNumber != null ? ' Numéro client : $customerNumber.' : ''} Le serveur n’a pas confirmé l’enrôlement biométrique.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: muted,

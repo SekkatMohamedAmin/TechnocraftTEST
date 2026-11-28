@@ -34,6 +34,34 @@ class DemoBankBackend extends BankBackend {
   Future<void> signIn() async => _signedIn = true;
 
   @override
+  Future<void> startOnboardingSession() async => _signedIn = true;
+
+  @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      _challenge(_next('lver'));
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async {}
+
+  @override
+  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async {
+    _signedIn = true;
+    return me();
+  }
+
+  @override
+  Future<UserProfile> me() async => const UserProfile(
+    userId: 'usr_demo',
+    customerNumber: 'BEA-00000001',
+    status: 'ACTIVE',
+    email: 'demo@bea.dz',
+    fullName: 'Client Démo BEA',
+  );
+
+  @override
   Future<bool> hasSession() async => _signedIn;
 
   @override

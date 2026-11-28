@@ -27,6 +27,7 @@ class _Live extends ChangeNotifier {
   final CaptureDevices capture;
 
   WalletInfo? wallet;
+  UserProfile? profile;
   List<PaymentRecord> payments = const [];
   bool? enrolled;
   String? error;
@@ -53,10 +54,9 @@ class _Live extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Account opening needs a bearer token before the first KYC call. The
-  /// only sign-in the backend offers is the development login.
+  /// Account opening needs an anonymous onboarding token before the first KYC call.
   Future<void> ensureSession() async {
-    if (!await bank.hasSession()) await bank.signIn();
+    if (!await bank.hasSession()) await bank.startOnboardingSession();
   }
 
   Future<void> refresh() async {
@@ -71,6 +71,11 @@ class _Live extends ChangeNotifier {
       wallet = await bank.wallet();
       payments = await bank.payments();
       enrolled = await bank.isEnrolled();
+      try {
+        profile = await bank.me();
+      } on ApiException {
+        // Optional profile lookup; keep wallet/payments functional.
+      }
     } on ApiException catch (e) {
       error = e.message;
     } finally {
@@ -317,6 +322,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
               builder: (_) => AccountReady(
                 dossierId: dossier.dossierId,
                 enrolled: dossier.biometricEnrolled,
+                customerNumber: dossier.customerNumber,
               ),
             ),
           );

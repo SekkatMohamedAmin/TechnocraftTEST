@@ -514,12 +514,16 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 
 ---
 
-## 7. Planned / Not Yet Implemented Endpoints
+## 7. Planned / Not Yet Implemented Endpoints & Phase 2 Auth Endpoints
 The following endpoints from the initial project plan are **NOT implemented** and must not be called by Flutter:
-- `POST /api/v1/auth/login` (biometric login) & `POST /api/v1/auth/login-pin`
-- `POST /api/v1/biometric/verify` (replaced by the payment step-up flow in Section 8)
 - `GET /api/v1/audit/events` (audit log viewer)
-- Real registration / PIN / biometric login: sign-in is still `dev-login` only.
+
+### Phase 2 Accounts & Biometric Login Endpoints (DEC-020 — Implemented)
+- `POST /api/v1/auth/onboarding-session` — issues an anonymous onboarding JWT (`token_use="onboarding"`), scoped strictly to `/api/v1/kyc/sessions*` (rejected `403` on `/wallet`, `/payments/*`, `/biometric/*`, `/auth/me`). On `POST /api/v1/kyc/sessions/{session_id}/submit`, creates the `User` account, `BEA-XXXXXXXX` `customer_number`, and `10000.00 DZD` wallet, and returns `user_id`, `customer_number`, and `access_token`.
+- `POST /api/v1/auth/login/challenge` (`{"identifier": "<email or customer_number>"}`) — issues a one-time head-turn challenge (`lver_...`). Locked after 3 failed attempts (`403 ACCOUNT_LOCKED_REVERIFY`).
+- `PUT /api/v1/auth/login/{login_verification_id}/video` — streams raw challenge video bytes.
+- `POST /api/v1/auth/login/verify` (`{"login_verification_id": "lver_..."}`) — verifies challenge + PAD + SFace template match and returns `TokenResponse` (with `customer_number`).
+- `GET /api/v1/auth/me` — returns `UserProfileResponse` for the authenticated customer.
 
 ---
 
@@ -602,3 +606,18 @@ These endpoints let the designed Flutter screens run against the real backend: r
 - **ID image rules**: a second face is accepted only as a same-person ghost portrait. A face larger than 20% of the "ID" image is refused. Both give `DETECTION_FAILED`.
 - **Errors**: alignment, embedding and model errors give `PROCESSING_ERROR` / `AI_PROCESSING_ERROR` (step-up: `RETRY`).
 - **Removed codes**: `LIVENESS_VIDEO_PROCESSING_ERROR` (now `LIVENESS_EVIDENCE_INSUFFICIENT`) and `EVIDENCE_COLLECTED_PAD_UNAVAILABLE` (now `EVIDENCE_COLLECTED_AUTO_DECISION_DISABLED`).
+
+---
+
+## 10. Phase 3 — Staff Review Portal Endpoints (DEC-020)
+
+Staff accounts (`ADMIN` or `REVIEWER`) are CLI-seeded (`python -m app.cli.seed_staff`) using `scrypt` password hashing and RFC 6238 TOTP. Staff JWTs carry `token_use="staff"` and are rejected (`403`) on customer endpoints; customer/onboarding JWTs are rejected (`403`) on `/api/v1/staff/*`.
+
+- `POST /api/v1/staff/login` (`StaffLoginRequest`: `username`, `password`, `totp_code`) → `StaffTokenResponse` (`access_token`, `token_type`, `expires_in`, `staff_id`, `username`, `role`).
+- `GET /api/v1/staff/me` → `StaffProfileResponse` (`staff_id`, `username`, `role`).
+- `GET /api/v1/staff/kyc/queue?state=MANUAL_REVIEW&limit=50` → `list[StaffKYCQueueItem]` (includes server-side `pipeline_result` and `verification_result`).
+- `GET /api/v1/staff/kyc/queue/stream?state=MANUAL_REVIEW&once=false` → Server-Sent Events (`text/event-stream`, `event: queue_update`) pushing queue updates.
+- `GET /api/v1/staff/kyc/sessions/{session_id}` → `StaffKYCSessionDetail` (queue fields plus `document_metadata`, `capture_metadata`, `dossier_id`, `audit_events`).
+- `POST /api/v1/staff/kyc/sessions/{session_id}/decision` (`StaffDecisionRequest`: `decision` in `APPROVE | REJECT`, `note`) → `StaffDecisionResponse`. Transitions `MANUAL_REVIEW` to `BIOMETRIC_APPROVED` or `BIOMETRIC_REJECTED` and records a `STAFF_KYC_APPROVED` / `STAFF_KYC_REJECTED` audit event.
+- `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]`.
+- `POST /api/v1/staff/users/{user_id}/unlock` (`ADMIN` role only) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.

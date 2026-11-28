@@ -23,6 +23,11 @@ def test_openapi_routes_match_documented_contract() -> None:
     expected_routes = {
         ("GET", "/health"),
         ("POST", "/api/v1/auth/dev-login"),
+        ("POST", "/api/v1/auth/onboarding-session"),
+        ("POST", "/api/v1/auth/login/challenge"),
+        ("PUT", "/api/v1/auth/login/{login_verification_id}/video"),
+        ("POST", "/api/v1/auth/login/verify"),
+        ("GET", "/api/v1/auth/me"),
         ("POST", "/api/v1/kyc/sessions"),
         ("GET", "/api/v1/kyc/sessions/{session_id}"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/documents"),
@@ -38,6 +43,14 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("POST", "/api/v1/payments/verifications"),
         ("PUT", "/api/v1/payments/verifications/{verification_id}/video"),
         ("GET", "/api/v1/biometric/enrollment"),
+        ("POST", "/api/v1/staff/login"),
+        ("GET", "/api/v1/staff/me"),
+        ("GET", "/api/v1/staff/kyc/queue"),
+        ("GET", "/api/v1/staff/kyc/queue/stream"),
+        ("GET", "/api/v1/staff/kyc/sessions/{session_id}"),
+        ("POST", "/api/v1/staff/kyc/sessions/{session_id}/decision"),
+        ("GET", "/api/v1/staff/audit/events"),
+        ("POST", "/api/v1/staff/users/{user_id}/unlock"),
     }
     assert actual_routes == expected_routes
 
@@ -51,6 +64,8 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
 
     strict_request_fields = {
         "DevLoginRequest": ({"user_id"}, {"user_id"}),
+        "LoginChallengeRequest": ({"identifier"}, {"identifier"}),
+        "LoginVerifyRequest": ({"login_verification_id"}, {"login_verification_id"}),
         "CreateSessionRequest": ({"applicant_ref"}, set()),
         "SubmitDocumentsRequest": (
             {"document_type", "front_fixture_ref", "back_fixture_ref", "document_country"},
@@ -65,6 +80,14 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
             {"amount", "currency", "recipient_reference", "verification_session_id"},
             {"amount", "currency", "recipient_reference", "verification_session_id"},
         ),
+        "StaffLoginRequest": (
+            {"username", "password", "totp_code"},
+            {"username", "password", "totp_code"},
+        ),
+        "StaffDecisionRequest": (
+            {"decision", "note"},
+            {"decision", "note"},
+        ),
     }
 
     for name, (expected_props, expected_required) in strict_request_fields.items():
@@ -78,6 +101,7 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
         "token_type",
         "expires_in",
         "user_id",
+        "customer_number",
     }
     assert set(schemas["WalletResponse"]["properties"].keys()) == {"currency", "balance", "status"}
     assert set(schemas["PaymentAuthorizeResponse"]["properties"].keys()) == {

@@ -18,7 +18,7 @@ from app.schemas.wallet import (
     PaymentHistoryResponse,
     PaymentVerificationCreateRequest,
 )
-from app.security.deps import get_current_user, get_settings
+from app.security.deps import get_current_account_user, get_settings
 from app.security.users import AuthenticatedUser
 from app.services import step_up_service
 from app.services.media_storage import delete_media, normalize_content_type, store_media_stream
@@ -36,7 +36,7 @@ def get_payment_policy(request: Request) -> PaymentAuthorizationPolicy:
 def list_my_payments(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     db: Session = Depends(get_db),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_account_user),
 ) -> PaymentHistoryResponse:
     return list_payments(db, current_user.user_id, limit=limit)
 
@@ -45,7 +45,7 @@ def list_my_payments(
 def authorize_my_payment(
     payload: PaymentAuthorizeRequest,
     db: Session = Depends(get_db),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_account_user),
     policy: PaymentAuthorizationPolicy = Depends(get_payment_policy),
     cfg: Settings = Depends(get_settings),
 ) -> PaymentAuthorizeResponse:
@@ -66,7 +66,7 @@ def authorize_my_payment(
 def create_payment_verification(
     payload: PaymentVerificationCreateRequest,
     db: Session = Depends(get_db),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_account_user),
     cfg: Settings = Depends(get_settings),
 ) -> PaymentVerificationChallengeResponse:
     """Issue a head-turn challenge bound to one payment intent (DEC-017)."""
@@ -92,7 +92,7 @@ async def upload_payment_verification_video(
     content_type: Annotated[str | None, Header()] = None,
     content_length: Annotated[int | None, Header(ge=0)] = None,
     db: Session = Depends(get_db),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_account_user),
     cfg: Settings = Depends(get_settings),
     adapter: object = Depends(get_verification_adapter),
 ) -> PaymentVerificationResultResponse:
