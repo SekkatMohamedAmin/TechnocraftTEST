@@ -1,9 +1,55 @@
 # Progress Log
 
-## 2026-11-28 — Pose-confirmed biometric recording
+## 2026-11-28 — Merged origin/main 28c4d43 (unexpected-turn handling) and repaired temporal_analyzer.py
+- Took `28c4d43` (MohamedAmin): `TURN_PENDING` evidence status, enrollment template kept for MANUAL_REVIEW sessions,
+  `updated_at` refreshed on every KYC state change, `applicant_ref` on challenge issue, staff portal tweaks,
+  `docs/RUN_SERVERS.md`. Merged cleanly into `feature/ai-production-readiness`.
+- **Bug found on main**: `ai/liveness/temporal_analyzer.py` did not compile (`IndentationError`, line 171): the per-frame
+  detection block was pasted twice and the copy was partly dedented, so the temporal liveness module could not be
+  imported. Repaired by deleting the accidental duplicate only (31 lines); the first copy is complete. Note: the face
+  detector never returns `UNEXPECTED_TURN` (that is an active-challenge reason code), so the new checks in this file never
+  fire and `TURN_PENDING` is never produced; behaviour equals the pre-commit version. MohamedAmin should apply the same
+  repair on main.
+- Checks: AI 156 passed, backend 127 passed, single Alembic head `0011_transactions`. No Flutter files changed.
 
-- Removed timer-driven pose advancement and progress from the shared recorder. Wired both connected login entry points to the existing live guidance API.
-- Targeted Flutter suites reported 27 passes and six failures. The failures expected a wallet loading indicator or demo-login labels. Live camera behavior remains pending device validation.
+## 2026-11-28 — Merged origin/main into feature/ai-production-readiness
+- Took the teammates' finished work from `origin/main` (`aeacccb`, which already contained our timestamp, review-expiry and
+  calibration commits and `origin/front`): production staff portal with ABAC (`0010_staff_abac`), live AI head-turn coaching
+  over WebSocket (DEC-023), ID-first onboarding with OCR + MRZ auto-fill (DEC-024), on-device document/face framing (DEC-022).
+- Collisions resolved:
+  - Our transaction-pipeline decision was renumbered DEC-022 → **DEC-025** (main already used DEC-022 to DEC-024).
+  - Our migration was renumbered `0010_transactions` → **`0011_transactions`** (`down_revision = 0010_staff_abac`): single
+    Alembic head; full chain upgrade / downgrade / re-upgrade checked on a scratch database.
+  - `lib/onboarding.dart` taken unchanged from main; the phone-field helpers used by transfers moved to `lib/transactions.dart`.
+  - The old `_payWithStepUp` / `confirmConnected` stay removed (replaced by the intent flow); main's additions to them were
+    ported: haptic feedback on success and the live payment guidance session (`openPaymentGuidanceSession`) during the
+    intent's face check.
+  - History rows keep main's entrance animation and our server-receipt tap; API_CONTRACT keeps main's §11 and our §12.
+- Checks: backend 127 passed, AI 156 passed, `flutter analyze --no-pub` 0 errors (1 warning + 4 infos, all in main's files).
+  `flutter test`: merged 68 passed / 8 failed vs main 44 / 12 and our branch 53 / 11; no test that passed on main fails after
+  the merge (see KI-29). `flutter pub get` fetched main's new packages (ML Kit, document_scan, shaders); the desktop-plugin
+  symlink step still needs Windows Developer Mode.
+
+## 2026-11-28 — Transaction Security Pipeline (DEC-025)
+- Backend: `app/security/qr_codes.py` (bank-signed QR), `app/models/transaction.py` (merchants, intents, transactions,
+  ledger), migration `0011_transactions` (+ `users.phone_number`), `app/services/transaction_service.py` (7-stage pipeline),
+  `app/api/v1/transactions.py`, wallet history and receive-QR routes, `python -m app.cli.merchant`.
+- Account opening now stores the normalised mobile number and `first_name last_name` as `full_name`.
+- Tests: `backend/tests/test_transactions.py` (22): transfers by phone, merchant QR (fixed amount), personal QR (expiry),
+  tampered / foreign-key / demo QR refused, single-use step-up bound to the intent, rejected face blocks money, OTP flow
+  and attempt limit, production refuses simulated OTP, limits, unenrolled payer, expiry, ownership, lookup rate limit.
+  Contract and migration guards updated. Backend 125 passed.
+- Docs: API_CONTRACT §12, DEC-025, REQUIREMENTS_TRACEABILITY (REQ-BANK-01, REQ-P1-02, REQ-P1-05), OQ-09 resolved.
+- Flutter (connected mode; demo mode unchanged): new `lib/transactions.dart` (review built from the server intent,
+  face-check result panel with liveness / face match / anti-fraud statuses, OTP dialog with a labelled demo-code banner,
+  receipt "Sécurité de l’opération"), `lib/core/bank/bank_qr.dart` (routing hint only), QR scanner sends `BEAQR1.` codes to
+  the server, "Mon code QR" renders the server-signed code, transfers take a phone number, history uses
+  `/wallet/transactions` and opens server receipts. `BankBackend` / `ApiBankBackend` / `DemoBankBackend` extended.
+- Flutter checks (`--no-pub`, pub get needs Windows Developer Mode): analyze 0 errors (6 pre-existing warnings/infos in
+  untouched files; the baseline compile error in `test/connected_design_test.dart` is fixed). Tests 53 passed / 11 failed vs
+  baseline 29 / 7 on an untouched checkout: no test that passed before fails now; 24 new tests pass. The 11 failures are
+  6 pre-existing ones plus 5 old KYC / sign-in tests in `connected_design_test.dart` that could not compile before and are
+  stale against the current splash / PIN sign-in design (KI-29). Not run on a device or against a live server.
 
 ## 2026-11-28 — Coherent ID-First Onboarding & Combined OCR+MRZ Autofill
 - Reordered `AccountOpening` (`lib/onboarding.dart`) into the logical KYC sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (unified form pre-filled from both on-device `readCardFields()` and server `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/connected.dart`, `lib/verification.dart`).

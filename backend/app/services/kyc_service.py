@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from ai.liveness.active_challenge import generate_challenge
 from ai.ocr.tesseract_mrz import extract_mrz_from_image
@@ -55,7 +55,7 @@ PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.VERIFYING.value: [],
     KYCState.BIOMETRIC_APPROVED.value: ["submit_dossier"],
     KYCState.BIOMETRIC_REJECTED.value: [],
-    KYCState.MANUAL_REVIEW.value: [],
+    KYCState.MANUAL_REVIEW.value: ["submit_dossier"],
     KYCState.SUBMITTED.value: [],
     KYCState.EXPIRED.value: [],
 }
@@ -100,7 +100,9 @@ def _purge_liveness_media(session: KYCSession, cfg: Settings) -> None:
     ch = session.liveness_challenge
     if not isinstance(ch, dict) or not ch.get("storage_key"):
         return
-    delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"])))
+    video = resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"]))
+    _capture_live_frames(session, video, cfg)
+    delete_media(video)
     session.liveness_challenge = {**ch, "storage_key": None, "media_purged_at": _utcnow().isoformat()}
 
 
@@ -109,10 +111,32 @@ def _purge_document_media(session: KYCSession, cfg: Settings) -> None:
     media = session.document_media
     if not isinstance(media, dict) or not media.get("sides"):
         return
+    db = object_session(session)
+    if db is not None:
+        # DEC-026: keep an encrypted, reduced copy for staff review before the uploads are deleted.
+        from app.services.evidence_service import capture_document_images
+
+        sides = {
+            side: resolve_storage_key(cfg.biometric_storage_dir, str(key))
+            for side, key in dict(media.get("sides") or {}).items()
+            if key
+        }
+        capture_document_images(db, session.id, sides, cfg)
     for key in dict(media.get("sides") or {}).values():
         if key:
             delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(key)))
     session.document_media = {**media, "sides": {}, "media_purged_at": _utcnow().isoformat()}
+
+
+def _capture_live_frames(session: KYCSession, video_path, cfg: Settings) -> None:
+    """DEC-026: keep a few encrypted frames of the liveness video for staff review before deleting it."""
+    db = object_session(session)
+    if db is None:
+        return
+    from app.services.evidence_service import LIVE_FRAMES, capture_video_frames
+
+    capture_video_frames(db, subject_type="kyc_session", subject_id=session.id, kind="LIVE_FRAME",
+                         video_path=video_path, count=LIVE_FRAMES, cfg=cfg)
 
 
 def purge_session_biometrics(session: KYCSession, cfg: Settings = default_settings) -> None:
@@ -427,12 +451,8 @@ def submit_dossier(
     cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
-    if session.state != KYCState.BIOMETRIC_APPROVED.value:
-        detail = (
-            "Session is held in MANUAL_REVIEW and cannot be auto-submitted."
-            if session.state == KYCState.MANUAL_REVIEW.value
-            else "Biometric verification approval is required before dossier submission."
-        )
+    if session.state not in (KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value):
+        detail = "Biometric verification approval is required before dossier submission."
         record_audit_event(
             db,
             session.id,
@@ -444,10 +464,12 @@ def submit_dossier(
         raise InvalidTransitionError(session.state, "submit_dossier", detail=detail)
 
     prev = session.state
+    is_manual_review = prev == KYCState.MANUAL_REVIEW.value
     now = _utcnow()
     dossier_id = f"kyc_dos_{uuid.uuid4().hex[:12]}"
     session.dossier_id = dossier_id
-    session.state = KYCState.SUBMITTED.value
+    if not is_manual_review:
+        session.state = KYCState.SUBMITTED.value
 
     effective_user_id = actor_user_id
     customer_number: Optional[str] = None
@@ -457,7 +479,11 @@ def submit_dossier(
         from app.services.auth_service import create_account_for_onboarding
 
         user, access_token, expires_in = create_account_for_onboarding(
-            db, session, payload.personal_information, cfg=cfg
+            db,
+            session,
+            payload.personal_information,
+            cfg=cfg,
+            kyc_badge="PENDING_REVIEW" if is_manual_review else "APPROVED",
         )
         effective_user_id = user.id
         customer_number = user.customer_number
@@ -550,6 +576,7 @@ def _run_active_challenge_verification(
             **kwargs,
         )
     finally:
+        _capture_live_frames(session, video_path, cfg)
         delete_media(video_path)
         session.liveness_challenge = {
             **ch,

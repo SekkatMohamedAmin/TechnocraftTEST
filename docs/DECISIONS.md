@@ -254,3 +254,31 @@ Detect corners on each full-resolution still before cropping so preview scaling 
   1. Reorder `AccountOpening` (`lib/onboarding.dart`) into a coherent 4-step sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (single controller-backed form pre-filled from both on-device `readCardFields()` and server-side ICAO 9303 `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/verification.dart`, `lib/connected.dart`).
   2. Remove duplicate `AddressVerificationScreen` and carry `customer_number` cleanly into `AccountReady`.
   3. Preserve document reset hygiene when switching document types (`Carte nationale` <-> `Passeport`), clearing stale ID/address fields without erasing manually entered contact preferences.
+
+## DEC-025 — Transaction Security Pipeline: QR Payments, Transfers, Wallet (2026-11-28)
+
+**Numbering note**: first committed as "DEC-022" (commit `b1e801a`) on `feature/ai-production-readiness`; renumbered to DEC-025 when merging `origin/main`, which already used DEC-022 to DEC-024.
+
+**Context**: The spec (§3.2–3.3) asks for merchant QR payments, a personal QR to receive money, transfers to another user
+by phone number, wallet balance and history, biometric authentication before each payment, OTP for high-value
+transactions and digital receipts. The previous flow only debited a free-text `recipient_reference`: nobody was credited,
+any string was accepted as a QR, and there was no risk policy.
+
+**Decision** (team lead answers, 2026-11-28):
+- Wallet consultation: session + device Face ID / Touch ID (client gate). AI face step-up on **every** payment and transfer.
+- QR codes are **signed by the bank** (HMAC-SHA256, `BEA_QR_SIGNING_KEY`); merchant codes optionally fix the amount;
+  personal receive codes expire after 15 minutes.
+- Transfers are addressed by **phone number** (spec wording) or by the recipient's personal QR; the server returns the
+  masked name ("Prénom N.") before the user authenticates. The team lead had picked customer number; the spec wins.
+- Server-side intent (`txi_`) fixes counterparty, amount and required factors; the face step-up is bound to the intent id,
+  so the verified operation is exactly the executed one. OTP is added at >= 50 000 DZD.
+- Risk policy: 200 000 DZD per operation, 300 000 DZD per rolling 24 h, 10 operations per 10 min, 10 failed phone
+  lookups per hour, balance check; flags HIGH_VALUE / NEW_RECIPIENT / FIXED_AMOUNT_QR.
+- Execution is one database transaction: claim intent, consume step-up, conditional debit, credit, two ledger lines.
+- Receipts show what protected the operation (factors and check statuses), never raw scores; the payee sees no security
+  details of the payer.
+
+**Not done / honest limits**: no SMS gateway (OTP returned only in development/demo, production refuses); merchants are
+registered with a CLI, not a portal; limits are checked before the atomic block (a concurrent burst on SQLite is
+serialised by the database, on PostgreSQL the daily-limit check would need a row lock); no push notifications; offline
+mode not built. The legacy `/payments/*` routes remain for backward compatibility.

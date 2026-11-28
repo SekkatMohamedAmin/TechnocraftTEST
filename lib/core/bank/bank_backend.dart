@@ -83,6 +83,45 @@ abstract class BankBackend {
     PaymentRequest request, {
     required String verificationId,
   });
+
+  // Transaction security pipeline (API §12). The server resolves the
+  // counterparty, prices the risk and decides; the app only displays it.
+
+  /// `POST /api/v1/transactions/intents`. [type] is one of
+  /// [TransactionTypes]; [amount] is a 2-decimal string.
+  Future<TransactionIntent> createTransactionIntent({
+    required String type,
+    String? qrPayload,
+    String? recipientPhone,
+    String? amount,
+    String? note,
+  });
+
+  /// Face step-up bound to the intent. Upload the video with
+  /// [uploadPaymentVideo] using the returned `verification_id`.
+  Future<LivenessChallenge> startIntentFaceVerification(String intentId);
+  Future<OtpChallenge> requestIntentOtp(String intentId);
+  Future<TransactionReceipt> confirmIntent(
+    String intentId, {
+    required String verificationId,
+    String? otp,
+  });
+  Future<TransactionReceipt> receipt(String transactionId);
+  Future<List<WalletTransaction>> walletTransactions();
+  Future<ReceiveQr> receiveQr({String? amount});
+}
+
+/// Wire values of `type` (API §12.3).
+abstract final class TransactionTypes {
+  static const qrPayment = 'QR_PAYMENT';
+  static const transfer = 'TRANSFER';
+}
+
+/// Wire values of `required_factors` / `completed_factors`.
+abstract final class TransactionFactors {
+  static const session = 'SESSION';
+  static const face = 'FACE_VERIFICATION';
+  static const otp = 'OTP';
 }
 
 enum DocumentSide { front, back }
@@ -203,12 +242,14 @@ class UserProfile {
     required this.userId,
     required this.customerNumber,
     required this.status,
+    this.kycBadge = 'APPROVED',
     this.email,
     this.fullName,
   });
   final String userId;
   final String customerNumber;
   final String status;
+  final String kycBadge;
   final String? email;
   final String? fullName;
 }
@@ -271,10 +312,176 @@ class PaymentRequest {
 
 enum StepUpStatus { approved, rejected, retry }
 
+/// One server check, by status only (`PASS`, `FAIL`, `WARNING`,
+/// `UNAVAILABLE`, `NOT_IMPLEMENTED`, `NOT_MEASURABLE`…). Raw scores are
+/// deliberately not kept on the client.
+class CheckStatus {
+  const CheckStatus(this.status, {this.method});
+  final String status;
+
+  /// Technique that produced it, e.g. `ACTIVE_CHALLENGE` for liveness.
+  final String? method;
+  bool get passed => status == 'PASS';
+  bool get failed => status == 'FAIL';
+}
+
 class PaymentStepUpResult {
-  const PaymentStepUpResult({required this.status, required this.reason});
+  const PaymentStepUpResult({
+    required this.status,
+    required this.reason,
+    this.liveness,
+    this.identityMatch,
+    this.antiSpoofing,
+  });
   final StepUpStatus status;
   final String reason;
+
+  /// `temporal_liveness`, `identity_match`, `passive_anti_spoofing`;
+  /// `null` when the server did not report the check.
+  final CheckStatus? liveness, identityMatch, antiSpoofing;
+}
+
+/// Who receives the money, as resolved by the bank (never typed by the user).
+class Counterparty {
+  const Counterparty({
+    required this.kind,
+    required this.displayName,
+    required this.verifiedByBank,
+    this.reference,
+  });
+
+  /// `MERCHANT` or `USER`.
+  final String kind;
+
+  /// Merchant name or masked customer name (`"Prénom N."`).
+  final String displayName;
+
+  /// Masked phone (`+213 7•• •• 22 33`) or merchant city.
+  final String? reference;
+  final bool verifiedByBank;
+  bool get merchant => kind == 'MERCHANT';
+}
+
+class TransactionIntent {
+  const TransactionIntent({
+    required this.id,
+    required this.type,
+    required this.status,
+    required this.amount,
+    required this.currency,
+    required this.counterparty,
+    required this.requiredFactors,
+    required this.expiresAt,
+    this.completedFactors = const [],
+    this.riskFlags = const [],
+    this.note,
+    this.failureReason,
+    this.transactionId,
+  });
+  final String id, type, status, amount, currency;
+  final Counterparty counterparty;
+  final List<String> requiredFactors, completedFactors, riskFlags;
+  final DateTime expiresAt;
+  final String? note, failureReason, transactionId;
+  bool get needsOtp => requiredFactors.contains(TransactionFactors.otp);
+}
+
+class OtpChallenge {
+  const OtpChallenge({
+    required this.intentId,
+    required this.expiresAt,
+    required this.attemptsRemaining,
+    required this.delivery,
+    this.devCode,
+  });
+  final String intentId, delivery;
+  final DateTime expiresAt;
+  final int attemptsRemaining;
+
+  /// Only returned by development/demo servers: no SMS gateway exists.
+  final String? devCode;
+  bool get simulated => delivery == 'SIMULATED_DEV_CHANNEL';
+}
+
+/// What protected a transaction (payer only). Statuses, never scores.
+class SecuritySummary {
+  const SecuritySummary({
+    required this.factors,
+    required this.verificationId,
+    required this.liveness,
+    required this.faceMatch,
+    required this.antiSpoofing,
+    required this.otpVerified,
+    this.verifiedAt,
+  });
+  final List<String> factors;
+  final String verificationId;
+  final DateTime? verifiedAt;
+  final CheckStatus liveness, faceMatch, antiSpoofing;
+  final bool otpVerified;
+}
+
+class TransactionReceipt {
+  const TransactionReceipt({
+    required this.transactionId,
+    required this.reference,
+    required this.type,
+    required this.status,
+    required this.direction,
+    required this.amount,
+    required this.currency,
+    required this.payerDisplay,
+    required this.payeeDisplay,
+    required this.createdAt,
+    this.note,
+    this.balanceAfter,
+    this.security,
+  });
+  final String transactionId, reference, type, status, direction;
+  final String amount, currency, payerDisplay, payeeDisplay;
+  final DateTime createdAt;
+  final String? note, balanceAfter;
+  final SecuritySummary? security;
+  bool get incoming => direction == 'CREDIT';
+  bool get completed => status == 'COMPLETED';
+
+  /// The other side, from the viewer's point of view.
+  String get counterpartyDisplay => incoming ? payerDisplay : payeeDisplay;
+}
+
+class WalletTransaction {
+  const WalletTransaction({
+    required this.transactionId,
+    required this.reference,
+    required this.type,
+    required this.direction,
+    required this.amount,
+    required this.currency,
+    required this.counterpartyDisplay,
+    required this.createdAt,
+    required this.balanceAfter,
+    this.note,
+  });
+  final String transactionId, reference, type, direction, amount, currency;
+  final String counterpartyDisplay, balanceAfter;
+  final DateTime createdAt;
+  final String? note;
+  bool get incoming => direction == 'CREDIT';
+}
+
+/// Personal, bank-signed "receive money" code (`GET /api/v1/wallet/qr`).
+class ReceiveQr {
+  const ReceiveQr({
+    required this.payload,
+    required this.displayName,
+    required this.currency,
+    this.expiresAt,
+    this.phoneMasked,
+    this.amount,
+  });
+  final String payload, displayName, currency;
+  final DateTime? expiresAt;
+  final String? phoneMasked, amount;
 }
 
 class PaymentAuthorization {

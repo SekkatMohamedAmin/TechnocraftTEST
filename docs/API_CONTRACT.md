@@ -636,3 +636,126 @@ Staff accounts (`ADMIN` or `REVIEWER`) are CLI-seeded (`python -m app.cli.seed_s
 - `POST /api/v1/auth/login/{login_verification_id}/guide?target_step=<CENTER|LEFT|RIGHT>` & `WS /api/v1/auth/login/{login_verification_id}/guide` — real-time coaching for active biometric login challenges (authenticated by an active `ISSUED` non-expired `login_verification_id`; never issues tokens).
 - `POST /api/v1/payments/verifications/{verification_id}/guide?target_step=<CENTER|LEFT|RIGHT>` & `WS /api/v1/payments/verifications/{verification_id}/guide?token=<jwt>` — real-time coaching for payment step-up challenges (owner JWT + active `ISSUED` non-expired `pver_...` verification required).
 - **Security rule (`REQ-SEC-01`)**: These endpoints provide **UX coaching only** (e.g., *"Approchez-vous"*, *"Tournez encore un peu la tête"*, *"Parfait ! Maintenez cette position…"*). They never return `verified: true` or replace final video verification (`PUT .../video`).
+
+---
+
+## 12. Transaction Security Pipeline — QR Payments, Transfers, Wallet (DEC-025)
+
+All routes need `Authorization: Bearer <access token>` of an **ACTIVE customer** (onboarding tokens get `403`).
+Amounts are decimal strings with 2 decimals, currency `DZD`. Every money movement goes through the same server-side pipeline:
+
+1. **Session** (access token) → 2. **validation** → 3. **counterparty resolution** (bank-signed QR or phone number in the
+bank's customer directory; names come from the server) → 4. **risk policy** (max per operation, rolling 24 h limit,
+velocity, balance) → 5. **strong authentication**: face step-up bound to this intent, plus OTP when `HIGH_VALUE` →
+6. **atomic execution** (claim intent, consume step-up once, debit if funds suffice, credit payee, double-entry ledger) →
+7. **audit + receipt**.
+
+Wallet consultation (balance, history, own QR) needs the session only; the app additionally gates it behind the device's
+Face ID / Touch ID (client-side). The AI face step-up is required for **every** payment and transfer.
+
+### 12.1 Wallet consultation
+- `GET /api/v1/wallet` → `{"currency": "DZD", "balance": "8500.00", "status": "ACTIVE"}`.
+- `GET /api/v1/wallet/transactions?limit=50` → `{"items": [WalletTransactionItem]}`, newest first. Item:
+  `transaction_id`, `reference` (`BEA-XXXXXXXX`), `type` (`QR_PAYMENT` | `TRANSFER`), `direction` (`DEBIT` | `CREDIT`),
+  `amount`, `currency`, `counterparty_display` (e.g. `"Bob K."`, merchant name), `note`, `created_at`, `balance_after`.
+- `GET /api/v1/wallet/qr?amount=300` (amount optional) → `ReceiveQrResponse`: `qr_payload` (encode as a QR code),
+  `expires_at` (default +15 min), `display_name`, `phone_masked` (`"+213 7•• •• 22 33"`), `amount`, `currency`.
+
+### 12.2 QR payloads
+`BEAQR1.<base64url(JSON)>.<base64url(HMAC-SHA256)>`, ≤ 512 chars, signed with `BEA_QR_SIGNING_KEY` (required outside
+development/demo). JSON: `v` (1), `t` (`M` merchant | `U` personal), `id`, `a` (fixed amount or `null`), `c`, `n` (nonce),
+`e` (expiry unix seconds or `null`). The server rejects tampered (`QR_SIGNATURE_INVALID`), malformed (`QR_INVALID`) and
+expired (`QR_EXPIRED`) codes, all `422`. Merchant codes are issued with `python -m app.cli.merchant --name ... [--amount ...]`.
+
+### 12.3 Create an intent — `POST /api/v1/transactions/intents` → `201 IntentResponse`
+Request (`extra="forbid"`):
+- QR payment: `{"type": "QR_PAYMENT", "qr_payload": "BEAQR1...", "amount": "2500.00"?}` (amount required unless signed in the QR).
+- Transfer by phone: `{"type": "TRANSFER", "recipient_phone": "0770 11 22 33", "amount": "1500.00", "note": "Loyer"?}`.
+- Transfer by personal QR: `{"type": "TRANSFER", "qr_payload": "BEAQR1...", "amount": ...?}`.
+
+Response: `intent_id` (`txi_…`), `type`, `status` (`PENDING`), `amount`, `currency`,
+`counterparty` `{kind: MERCHANT|USER, display_name, reference (masked phone or city), verified_by_bank: true}`, `note`,
+`required_factors` (`["FACE_VERIFICATION"]` or `["FACE_VERIFICATION", "OTP"]`), `completed_factors`,
+`risk_flags` (`HIGH_VALUE`, `NEW_RECIPIENT`, `FIXED_AMOUNT_QR`), `expires_at` (default +5 min), `failure_reason`, `transaction_id`.
+
+Errors: `INVALID_PHONE_NUMBER` 422, `RECIPIENT_NOT_FOUND` 404, `TOO_MANY_RECIPIENT_LOOKUPS` 429 (10 failed lookups/hour),
+`SELF_TRANSFER_NOT_ALLOWED` 422, `RECIPIENT_UNAVAILABLE` / `MERCHANT_UNAVAILABLE` 409, `QR_TYPE_MISMATCH` 422,
+`AMOUNT_MISMATCH` / `AMOUNT_REQUIRED` / `AMOUNT_ABOVE_LIMIT` (200 000) / `DAILY_LIMIT_EXCEEDED` (300 000 / 24 h) 422,
+`VELOCITY_LIMIT_EXCEEDED` 429 (10 / 10 min), `INSUFFICIENT_BALANCE` / `BIOMETRIC_NOT_ENROLLED` / `WALLET_INACTIVE` 409,
+`ACCOUNT_NOT_ACTIVE` 403.
+
+- `GET /api/v1/transactions/intents/{intent_id}` → `IntentResponse` (owner only; others get `404 INTENT_NOT_FOUND`).
+- `POST /api/v1/transactions/intents/{intent_id}/cancel` → `IntentResponse` with `status: CANCELLED`.
+
+### 12.4 Face verification — `POST /api/v1/transactions/intents/{intent_id}/face-verification` → `201`
+Returns `PaymentVerificationChallengeResponse` (§ payment step-up): `verification_id` (`pver_…`), `steps`, `expires_at`, …,
+with `recipient_reference` = the intent id. Record the head-turn video and upload it to
+`PUT /api/v1/payments/verifications/{verification_id}/video` (unchanged); its response shows the verification result
+(`status` APPROVED/REJECTED/RETRY, `reason`, liveness / identity / anti-spoofing checks).
+
+### 12.5 OTP for high-value operations — `POST /api/v1/transactions/intents/{intent_id}/otp` → `OtpIssueResponse`
+`intent_id`, `expires_at` (+5 min), `attempts_remaining` (3 in total across re-sends), `delivery: "SIMULATED_DEV_CHANNEL"`,
+`dev_code`. **No SMS gateway is integrated**: the code is returned only when `BEA_APP_ENV` is `development` or `demo`;
+otherwise `503 OTP_DELIVERY_UNAVAILABLE` (fail closed). `OTP_NOT_REQUIRED` 409 when the intent has no OTP factor.
+
+### 12.6 Confirm — `POST /api/v1/transactions/intents/{intent_id}/confirm` → `200 ReceiptResponse`
+Request: `{"verification_id": "pver_…", "otp": "123456"?}`. The step-up must be APPROVED, unused, fresh (10 min) and
+issued for **this** intent and amount. Errors: `INTENT_NOT_PENDING` / `INTENT_EXPIRED` 409, `OTP_REQUIRED` / `OTP_EXPIRED` /
+`OTP_ATTEMPTS_EXCEEDED` 409, `OTP_INVALID` 422, `VERIFICATION_SESSION_NOT_FOUND` 404, `VERIFICATION_NOT_APPROVED` /
+`VERIFICATION_PAYMENT_MISMATCH` / `VERIFICATION_EXPIRED_STALE` / `VERIFICATION_SESSION_ALREADY_CONSUMED` 409,
+`INSUFFICIENT_BALANCE` 409 (intent becomes `REJECTED`).
+
+### 12.7 Receipt — `GET /api/v1/transactions/{transaction_id}/receipt` → `ReceiptResponse`
+Visible to the payer and the payee only (`404 TRANSACTION_NOT_FOUND` otherwise). Fields: `transaction_id`, `reference`,
+`type`, `status` (`COMPLETED`), `direction` (from the viewer's side), `amount`, `currency`, `payer_display`, `payee_display`,
+`note`, `created_at`, `balance_after` (viewer's wallet), and for the **payer only** `security`:
+`{factors: ["SESSION", "FACE_VERIFICATION", "OTP"?], verification_id, verified_at, liveness {status, method},
+face_match {status}, anti_spoofing {status}, otp_verified}`. Statuses only: raw biometric scores are never returned here.
+
+### 12.8 Account data used by transfers
+At account opening, `personal_information.mobile` is normalised to E.164 (`+213XXXXXXXXX`, mobiles starting 5/6/7) and
+stored as `users.phone_number` (unique: `409 PHONE_ALREADY_REGISTERED`; invalid: `422 INVALID_PHONE_NUMBER`);
+`first_name` + `last_name` become `full_name`, shown to others only as `"Prénom N."`.
+
+---
+
+## 13. Staff Portal — Dashboard, Accounts, Transactions, Evidence Images (DEC-026)
+
+All routes need a staff bearer token (`POST /api/v1/staff/login`). ABAC permissions (ADMIN has all; defaults in
+`ROLE_DEFAULT_PERMISSIONS`): SUPERVISOR `evidence:read` + `accounts:read` + `transactions:read`; REVIEWER
+`evidence:read` + `accounts:read`; AUDITOR `accounts:read` + `transactions:read`. Missing permission → `403`.
+
+- `GET /api/v1/staff/dashboard?days=14` (`kyc:read`, 1–90 days) → `DashboardResponse`: `kyc` (started, approved, rejected,
+  `manual_review_backlog`, in_progress, expired, `approval_rate`, `started_per_day`, `decided_per_day`), `accounts` (total,
+  new_in_period, locked, enrolled, `new_per_day`), `transactions` (count, volume, average, by_type, rejected_attempts,
+  rejection_reasons, top_merchants, `volume_per_day`, `count_per_day`; **only with `transactions:read`**, else `null`),
+  `evidence_images` (only with `evidence:read`), `demo_rows` (rows created by the dev demo seed). Series are one point per day.
+- `GET /api/v1/staff/accounts?q=&status=&limit=50&offset=0` (`accounts:read`) → `{total, items: [AccountListItem]}`; `q`
+  matches name, customer number, email, phone or user id. Items: `user_id`, `customer_number`, `full_name`, `phone_masked`,
+  `email`, `status`, `created_at`, `balance`, `kyc_state`, `enrolled`, `failed_biometric_logins`, `is_demo`.
+- `GET /api/v1/staff/accounts/{user_id}` (`accounts:read`) → `AccountDetail`: `account`, full `phone_number`, `wallet_status`,
+  `template_enrolled_at`, `sessions` (KYC dossiers), `transactions` (25 latest, with `transactions:read`), `evidence`
+  (images of the account's dossiers and step-ups, with `evidence:read`).
+- `GET /api/v1/staff/transactions?q=&type=QR_PAYMENT|TRANSFER&min_amount=&max_amount=&since=&limit=&offset=`
+  (`transactions:read`) → `{total, volume, items: [StaffTransactionItem]}`; `q` matches reference (`BEA-XXXXXXXX`), id,
+  payer/payee name, phone, customer number or note. Items include factors, liveness / face-match status, risk flags, `is_demo`.
+- `GET /api/v1/staff/transactions/attempts?status=REJECTED|CANCELLED|EXPIRED|PENDING` (`transactions:read`) → intents that did
+  not complete, with `failure_reason`, risk flags and required factors.
+- `GET /api/v1/staff/transactions/{transaction_id}` (`transactions:read`) → `StaffTransactionDetail`: ledger lines (debit and
+  credit with balance after), intent factors, OTP, step-up `verification_status` / `reason` / `verified_at`, `checks`
+  (liveness, face_match, anti_spoofing statuses; `score` only with `ai_scores:read`), `evidence` (with `evidence:read`).
+- `GET /api/v1/staff/evidence?subject_id=kyc_sess_…|pver_…` (`evidence:read`) → `{items: [EvidenceItem], retention_days}`.
+  Kinds: `ID_FRONT`, `ID_BACK` (document uploads), `LIVE_FRAME` (3 frames of the KYC head-turn video), `STEP_UP_FRAME`
+  (1 frame of each payment step-up video).
+- `GET /api/v1/staff/evidence/{evidence_id}` (`evidence:read`) → decrypted `image/jpeg`, `Cache-Control: no-store, private`;
+  every view writes an `EVIDENCE_VIEWED` audit event. Expired or missing → `404 EVIDENCE_NOT_FOUND`.
+
+**Evidence retention**: raw uploads (ID images, videos) are still deleted after the AI decision. Just before deletion, a
+re-encoded JPEG copy (EXIF dropped, max 1600 px for documents, 720 px for frames) is Fernet-encrypted with
+`BEA_EVIDENCE_ENCRYPTION_KEY` (required outside development/demo) and kept for `BEA_EVIDENCE_RETENTION_DAYS` (default 30);
+expired evidence is swept when staff read evidence and by `python -m app.cli.demo_data sweep-evidence`.
+
+**Demo data** (development/demo only): `python -m app.cli.demo_data seed|purge` creates/removes synthetic customers
+(`BEA-DEMO-…`), dossiers (`applicant_ref = DEMO_SEED`), merchants (`mrc_demo_…`) and double-entry transactions
+(`security.seeded = true`, check statuses `DEMO`). No images, templates or AI scores are generated.
+

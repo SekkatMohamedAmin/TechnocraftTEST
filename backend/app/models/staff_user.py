@@ -20,6 +20,9 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         "audit:read",
         "users:unlock",
         "staff:manage",
+        "evidence:read",
+        "accounts:read",
+        "transactions:read",
     ],
     "SUPERVISOR": [
         "kyc:read",
@@ -29,6 +32,9 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         "logins:read",
         "audit:read",
         "users:unlock",
+        "evidence:read",
+        "accounts:read",
+        "transactions:read",
     ],
     "REVIEWER": [
         "kyc:read",
@@ -37,12 +43,16 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, list[str]] = {
         "documents:inspect",
         "logins:read",
         "audit:read",
+        "evidence:read",
+        "accounts:read",
     ],
     "AUDITOR": [
         "kyc:read",
         "documents:inspect",
         "logins:read",
         "audit:read",
+        "accounts:read",
+        "transactions:read",
     ],
 }
 

@@ -28,7 +28,8 @@ class _Live extends ChangeNotifier {
 
   WalletInfo? wallet;
   UserProfile? profile;
-  List<PaymentRecord> payments = const [];
+  /// Completed debits and credits (`GET /api/v1/wallet/transactions`).
+  List<WalletTransaction> transactions = const [];
   bool? enrolled;
   String? error;
   bool loading = false, sessionExpired = false;
@@ -69,12 +70,12 @@ class _Live extends ChangeNotifier {
     _notify();
     try {
       wallet = await bank.wallet();
-      payments = await bank.payments();
+      transactions = await bank.walletTransactions();
       enrolled = await bank.isEnrolled();
       try {
         profile = await bank.me();
       } on ApiException {
-        // Optional profile lookup; keep wallet/payments functional.
+        // Optional profile lookup; keep wallet/history functional.
       }
     } on ApiException catch (e) {
       error = e.message;
@@ -95,24 +96,26 @@ class _Live extends ChangeNotifier {
 
   void clear() {
     wallet = null;
-    payments = const [];
+    transactions = const [];
     enrolled = null;
     error = null;
     _notify();
   }
 
   List<Operation> get operations => [
-    for (final p in payments)
-      if (p.authorized)
-        operationFromPayment(
-          paymentId: p.paymentId,
-          amount: p.amount,
-          recipientReference: p.recipientReference,
-          when: p.authorizedAt ?? p.createdAt,
-        ),
+    for (final t in transactions)
+      serverOperation(
+        transactionId: t.transactionId,
+        reference: t.reference,
+        type: t.type,
+        incoming: t.incoming,
+        amount: t.amount,
+        counterparty: t.counterpartyDisplay,
+        when: t.createdAt,
+        note: t.note,
+        balanceAfter: t.balanceAfter,
+      ),
   ];
-
-  int get rejectedCount => payments.where((p) => !p.authorized).length;
 
   int get availableWhole =>
       int.tryParse(wallet?.balance.split('.').first ?? '') ?? 0;
@@ -182,41 +185,66 @@ String formatDay(DateTime date, {DateTime? now}) {
 String formatDate(DateTime date) =>
     '${date.day} ${_months[date.month - 1]} ${date.year}';
 
-/// `recipient_reference` encodes what the design needs to show the payment
-/// again from history: `QR:<merchant>` or `VIR:<name>:<last 4 digits>`.
-String recipientReference({required String name, String? last}) {
-  final clean = name.replaceAll(':', ' ').trim();
-  final short = clean.length > 100 ? clean.substring(0, 100) : clean;
-  return last == null ? 'QR:$short' : 'VIR:$short:$last';
-}
-
-Operation operationFromPayment({
-  required String paymentId,
+/// A server wallet line (or receipt) in the designed history format.
+Operation serverOperation({
+  required String transactionId,
+  required String reference,
+  required String type,
+  required bool incoming,
   required String amount,
-  required String recipientReference,
+  required String counterparty,
   required DateTime when,
-  String memo = '',
+  String? note,
+  String? balanceAfter,
 }) {
-  final parts = recipientReference.split(':');
-  final merchant = parts.first == 'QR' && parts.length >= 2;
-  final transfer = parts.first == 'VIR' && parts.length >= 3;
-  final name = merchant || transfer ? parts[1] : recipientReference;
+  final merchant = !incoming && type == TransactionTypes.qrPayment;
   final local = when.toLocal();
   return Operation(
-    merchant ? name : 'Transfert à $name',
-    merchant ? 'Paiement QR' : 'Virement émis',
+    incoming
+        ? 'Virement de $counterparty'
+        : merchant
+        ? counterparty
+        : 'Transfert à $counterparty',
+    incoming
+        ? 'Virement reçu'
+        : merchant
+        ? 'Paiement QR'
+        : 'Virement émis',
     '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}',
     formatDay(local),
     formatDecimalAmount(amount),
-    merchant ? Icons.shopping_cart_outlined : Icons.north_east,
-    type: merchant ? 'Paiement marchand' : 'Virement émis',
-    party: transfer ? '$name · Compte •••• ${parts[2]}' : name,
+    incoming
+        ? Icons.south_west
+        : merchant
+        ? Icons.shopping_cart_outlined
+        : Icons.north_east,
+    type: incoming
+        ? 'Virement reçu'
+        : merchant
+        ? 'Paiement marchand'
+        : 'Virement émis',
+    party: counterparty,
     novemberDay: local.day,
-    reference: paymentId,
-    memo: memo,
+    reference: reference,
+    memo: note ?? '',
+    incoming: incoming,
     date: local,
+    transactionId: transactionId,
+    balanceAfter: balanceAfter,
   );
 }
+
+Operation operationFromReceipt(TransactionReceipt r) => serverOperation(
+  transactionId: r.transactionId,
+  reference: r.reference,
+  type: r.type,
+  incoming: r.incoming,
+  amount: r.amount,
+  counterparty: r.counterpartyDisplay,
+  when: r.createdAt,
+  note: r.note,
+  balanceAfter: r.balanceAfter,
+);
 
 String _biometricReason(String? reason) => switch (reason) {
   'LIVENESS_CHALLENGE_FAILED' =>
@@ -351,7 +379,8 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
                 'Un nouveau défi va être généré.',
           );
         case 'MANUAL_REVIEW':
-          show(_BioPhase.review);
+          approved = true;
+          if (mounted) await submitApproved(live, id);
         default:
           show(
             _BioPhase.failed,
@@ -361,7 +390,12 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
       }
     } on ApiException catch (e) {
       if (e.code == 'LIVENESS_ATTEMPTS_EXHAUSTED') {
-        show(_BioPhase.review, text: e.message);
+        approved = true;
+        try {
+          if (mounted) await submitApproved(live, id);
+        } catch (_) {
+          if (mounted) show(_BioPhase.review, text: e.message);
+        }
       } else {
         show(
           _BioPhase.failed,
@@ -540,90 +574,4 @@ Future<void> _explainNotEnrolled(BuildContext context) async {
     icon: Icons.face_retouching_natural,
   );
   if (start && context.mounted) await open(context, const AccountOpening());
-}
-
-/// Payment step-up (API §8.3–8.5): fresh head-turn challenge → server
-/// decision → authorize the SAME amount/currency/recipient. Returns the
-/// operation to show on success, `null` otherwise (an explanation was shown).
-Future<Operation?> _payWithStepUp(
-  BuildContext context,
-  _Live live,
-  PaymentRequest request, {
-  String memo = '',
-}) async {
-  final bank = live.bank;
-  try {
-    if (!await bank.isEnrolled()) {
-      if (context.mounted) await _explainNotEnrolled(context);
-      return null;
-    }
-    final challenge = await bank.createPaymentVerification(request);
-    if (!context.mounted) return null;
-    final guidance = await bank.openPaymentGuidanceSession(challenge.id);
-    final RecordedVideo? video;
-    try {
-      if (!context.mounted) return null;
-      video = await live.recordChallenge(
-        context,
-        challenge,
-        'Vérification du paiement',
-        guidanceSession: guidance,
-      );
-    } finally {
-      await guidance?.close();
-    }
-    if (video == null || !context.mounted) return null;
-    final result = await bank.uploadPaymentVideo(challenge.id, video);
-    if (!context.mounted) return null;
-    switch (result.status) {
-      case StepUpStatus.approved:
-        break;
-      case StepUpStatus.rejected:
-        await info(
-          context,
-          'Paiement refusé',
-          '${_biometricReason(result.reason)} Aucun montant n’a été débité.',
-        );
-        return null;
-      case StepUpStatus.retry:
-        await info(
-          context,
-          'Vidéo inexploitable',
-          'La vidéo n’a pas pu être analysée (durée, lumière ou cadrage). '
-              'Confirmez à nouveau pour recevoir un nouveau défi. Aucun montant n’a été débité.',
-        );
-        return null;
-    }
-    final auth = await bank.authorizePayment(
-      request,
-      verificationId: challenge.id,
-    );
-    if (!auth.authorized) {
-      unawaited(live.refresh());
-      if (context.mounted) {
-        await info(
-          context,
-          'Paiement refusé',
-          'Le serveur a refusé le paiement (motif : ${auth.reason}).',
-        );
-      }
-      return null;
-    }
-    live.paymentAuthorized();
-    return operationFromPayment(
-      paymentId: auth.paymentId,
-      amount: auth.amount,
-      recipientReference: auth.recipientReference,
-      when: auth.authorizedAt ?? DateTime.now(),
-      memo: memo,
-    );
-  } on ApiException catch (e) {
-    if (!context.mounted) return null;
-    if (e.code == 'BIOMETRIC_NOT_ENROLLED') {
-      await _explainNotEnrolled(context);
-    } else {
-      await info(context, 'Opération impossible', e.message);
-    }
-    return null;
-  }
 }

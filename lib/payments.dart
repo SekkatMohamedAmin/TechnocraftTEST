@@ -66,6 +66,8 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
+    final live = _Live.read(context);
+    if (live != null) return reviewConnected(live, payload);
     if (payload != _merchantQr || _DemoCases.enabled(context, DemoCase.qr)) {
       setState(
         () =>
@@ -92,6 +94,52 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
     );
   }
 
+  /// Connected mode: only bank QR codes (`BEAQR1.`) are accepted. `t` and
+  /// `a` are read for routing only; the server re-verifies the signature.
+  Future<void> reviewConnected(_Live live, String? payload) async {
+    final hint = payload == null ? null : readBankQrHint(payload);
+    if (payload == null || hint == null) {
+      setState(
+        () =>
+            notice = 'QR non reconnu. Scannez un QR BEA (marchand ou client).',
+      );
+      return;
+    }
+    setState(() {
+      exiting = true;
+      notice = 'Vérification du QR par la banque…';
+    });
+    await syncCamera();
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (hint.amount == null) {
+      Navigator.pushReplacement(
+        context,
+        _bankRoute<void>(
+          context,
+          TransferAmount.connected(
+            qrPayload: payload,
+            transactionType: hint.transactionType,
+          ),
+        ),
+      );
+      return;
+    }
+    final opened = await _payWithIntent(
+      context,
+      live,
+      type: hint.transactionType,
+      qrPayload: payload,
+      replace: true,
+    );
+    if (!opened && mounted) {
+      setState(() {
+        exiting = false;
+        notice = null;
+      });
+      await syncCamera();
+    }
+  }
+
   Future<void> secondary({required bool gallery}) async {
     if (covered || exiting) return;
     setState(() => covered = true);
@@ -113,6 +161,13 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
           );
           payload = capture?.barcodes.firstOrNull?.rawValue;
         }
+      } else if (_Live.read(context) case final live?) {
+        await showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (_) => _ReceiveQrSheet(live: live),
+        );
       } else {
         await showModalBottomSheet<void>(
           context: context,
@@ -285,7 +340,9 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
                                               (failed
                                                   ? 'Caméra indisponible.'
                                                   : state.isRunning
-                                                  ? 'Placez le QR marchand dans le cadre'
+                                                  ? (_Live.of(context) != null
+                                                        ? 'Placez un QR BEA (marchand ou client) dans le cadre'
+                                                        : 'Placez le QR marchand dans le cadre')
                                                   : 'Ouverture de la caméra…'),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
@@ -340,13 +397,15 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                TextButton(
-                  onPressed: () => review(_merchantQr),
-                  child: const Text(
-                    'Essayer le QR de démo',
-                    style: TextStyle(color: Colors.white),
+                // The local demo code is not signed by the bank.
+                if (_Live.of(context) == null)
+                  TextButton(
+                    onPressed: () => review(_merchantQr),
+                    child: const Text(
+                      'Essayer le QR de démo',
+                      style: TextStyle(color: Colors.white),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -460,8 +519,9 @@ class _DemoReviewState extends State<DemoReview> {
 
   Future<void> confirm() async {
     if (reading) return;
-    final live = _Live.read(context);
-    if (live != null) return confirmConnected(live);
+    // Connected payments go through `_IntentReview` (server pipeline); this
+    // local preview must never report a success there.
+    if (_Live.read(context) != null) return;
     HapticFeedback.selectionClick();
     setState(() => reading = true);
     await Future<void>.delayed(const Duration(milliseconds: 850));
@@ -491,27 +551,6 @@ class _DemoReviewState extends State<DemoReview> {
       );
       return;
     }
-    HapticFeedback.lightImpact();
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (_) => _DemoSuccess(item: item, merchant: merchant),
-      ),
-      (route) => route.isFirst,
-    );
-  }
-
-  /// Connected mode: a fresh server-side face step-up replaces the simulated
-  /// fingerprint (OS biometrics do not satisfy the AI requirement).
-  Future<void> confirmConnected(_Live live) async {
-    setState(() => reading = true);
-    final request = PaymentRequest.whole(
-      widget.amount,
-      recipientReference(name: widget.recipient, last: widget.last),
-    );
-    final item = await _payWithStepUp(context, live, request);
-    if (!mounted) return;
-    setState(() => reading = false);
-    if (item == null) return;
     HapticFeedback.lightImpact();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
@@ -597,8 +636,7 @@ class _DemoReviewState extends State<DemoReview> {
                       ],
                     ),
                   ),
-                  // The API has no memo field, so it is not offered when connected.
-                  if (!merchant && _Live.of(context) == null) ...[
+                  if (!merchant) ...[
                     const SizedBox(height: 18),
                     const Text('Motif (facultatif)'),
                     const SizedBox(height: 8),
@@ -634,9 +672,7 @@ class _DemoReviewState extends State<DemoReview> {
                           radius: 31,
                           backgroundColor: Colors.white,
                           child: assetIcon(
-                            _Live.of(context) != null
-                                ? 'portrait'
-                                : 'fingerprint',
+                            'fingerprint',
                             color: reading ? navy : teal,
                             size: 35,
                           ),
@@ -644,11 +680,7 @@ class _DemoReviewState extends State<DemoReview> {
                       ),
                       const SizedBox(height: 13),
                       Text(
-                        _Live.of(context) != null
-                            ? (reading
-                                  ? 'Vérification faciale en cours…'
-                                  : 'Confirmer par un défi vidéo (mouvements de tête)')
-                            : reading
+                        reading
                             ? 'Lecture de l’empreinte…'
                             : merchant
                             ? 'Touchez pour confirmer avec votre empreinte'
@@ -678,9 +710,16 @@ class _DemoReviewState extends State<DemoReview> {
 }
 
 class _DemoSuccess extends StatelessWidget {
-  const _DemoSuccess({required this.item, required this.merchant});
+  const _DemoSuccess({
+    required this.item,
+    required this.merchant,
+    this.receipt,
+  });
   final Operation item;
   final bool merchant;
+
+  /// Connected mode: the server receipt returned by the confirmation.
+  final TransactionReceipt? receipt;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -739,10 +778,32 @@ class _DemoSuccess extends StatelessWidget {
                             ],
                           ),
                           const Divider(height: 1),
-                          detailRow(
-                            'Compte débité',
-                            'Compte Courant •••• 1234',
-                          ),
+                          if (receipt case final r?) ...[
+                            detailRow(
+                              merchant ? 'Marchand' : 'Bénéficiaire',
+                              r.payeeDisplay,
+                            ),
+                            const Divider(height: 1),
+                            detailRow(
+                              'Date et heure',
+                              '${formatDate(item.date ?? r.createdAt.toLocal())} · ${item.time}',
+                            ),
+                            if (r.note != null) ...[
+                              const Divider(height: 1),
+                              detailRow('Motif', r.note!),
+                            ],
+                            if (r.balanceAfter != null) ...[
+                              const Divider(height: 1),
+                              _PrivateDetailRow(
+                                'Solde après opération',
+                                '${formatDecimalAmount(r.balanceAfter!)} ${r.currency}',
+                              ),
+                            ],
+                          ] else
+                            detailRow(
+                              'Compte débité',
+                              'Compte Courant •••• 1234',
+                            ),
                         ],
                       ),
                       padding: const EdgeInsets.symmetric(
@@ -751,6 +812,13 @@ class _DemoSuccess extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (receipt?.security case final security?) ...[
+                    const SizedBox(height: 16),
+                    Reveal(
+                      delay: const Duration(milliseconds: 220),
+                      child: _SecuritySection(security),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -759,7 +827,11 @@ class _DemoSuccess extends StatelessWidget {
               child: Column(
                 children: [
                   FilledButton.icon(
-                    onPressed: () => showReceipt(context, item),
+                    onPressed: () => showReceipt(
+                      context,
+                      item,
+                      receipt: receipt == null ? null : Future.value(receipt),
+                    ),
                     icon: const Icon(Icons.receipt_long_outlined, size: 18),
                     label: const Text('Voir le reçu'),
                   ),
@@ -821,7 +893,13 @@ class _Verified extends StatelessWidget {
   );
 }
 
-Future<void> showReceipt(BuildContext context, Operation item) {
+/// [receipt] (connected mode) adds the server's "Sécurité de l’opération"
+/// section, which only the payer receives.
+Future<void> showReceipt(
+  BuildContext context,
+  Operation item, {
+  Future<TransactionReceipt>? receipt,
+}) {
   final reference = item.reference;
   final fields = [
     ('Type', item.type),
@@ -932,6 +1010,41 @@ Future<void> showReceipt(BuildContext context, Operation item) {
                 )
               else
                 detailRow(label, value),
+            if (item.balanceAfter case final balance?)
+              _PrivateDetailRow(
+                'Solde après opération',
+                '${formatDecimalAmount(balance)} DZD',
+              ),
+            if (receipt != null)
+              FutureBuilder<TransactionReceipt>(
+                future: receipt,
+                builder: (_, snapshot) => switch (snapshot) {
+                  AsyncSnapshot(:final data?) when data.security != null =>
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: _SecuritySection(data.security!),
+                    ),
+                  AsyncSnapshot(hasError: true) => Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: caption(
+                      'Détails de sécurité indisponibles pour le moment.',
+                    ),
+                  ),
+                  AsyncSnapshot(connectionState: ConnectionState.done) =>
+                    item.incoming
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: caption(
+                              'Les contrôles de sécurité sont visibles par l’émetteur uniquement.',
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  _ => const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: LinearProgressIndicator(color: teal),
+                  ),
+                },
+              ),
             const SizedBox(height: 16),
             Row(
               children: [

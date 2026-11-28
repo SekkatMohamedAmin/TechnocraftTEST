@@ -60,12 +60,28 @@ def create_account_for_onboarding(
     session: KYCSession,
     personal_information: dict[str, Any],
     cfg: Settings = default_settings,
+    *,
+    kyc_badge: str = "APPROVED",
 ) -> tuple[User, str, int]:
     """Create a User + simulated DZD Wallet when an anonymous onboarding session submits."""
     email = _normalize_email(personal_information.get("email"))
     full_name = _normalize_name(
-        personal_information.get("full_name") or personal_information.get("name")
+        personal_information.get("full_name")
+        or personal_information.get("name")
+        # The app sends first_name / last_name (lib/onboarding.dart).
+        or " ".join(
+            str(personal_information.get(k) or "").strip() for k in ("first_name", "last_name")
+        ).strip()
+        or None
     )
+    phone_number = None
+    raw_phone = personal_information.get("mobile") or personal_information.get("phone_number")
+    if raw_phone:
+        from app.services.transaction_service import normalize_phone
+
+        phone_number = normalize_phone(str(raw_phone))
+        if db.scalar(select(User.id).where(User.phone_number == phone_number)) is not None:
+            raise BackendError("PHONE_ALREADY_REGISTERED", "An account with this mobile number already exists.", 409)
     if email is not None:
         existing = db.scalar(select(User).where(User.email == email))
         if existing is not None:
@@ -77,7 +93,9 @@ def create_account_for_onboarding(
         customer_number=f"BEA-{uuid.uuid4().hex[:8].upper()}",
         email=email,
         full_name=full_name,
+        phone_number=phone_number,
         status="ACTIVE",
+        kyc_badge=kyc_badge,
         failed_biometric_logins=0,
         created_at=now,
         updated_at=now,
@@ -393,4 +411,5 @@ def get_user_profile(db: Session, user_id: str) -> UserProfileResponse:
         email=user.email,
         full_name=user.full_name,
         status=user.status,
+        kyc_badge=user.kyc_badge,
     )

@@ -79,7 +79,20 @@ def _upload(client, headers, sid: str, challenge_id: str, body: bytes, content_t
 
 
 def _stored_files(storage_dir: Path) -> list[Path]:
-    return [p for p in storage_dir.rglob("*") if p.is_file()] if storage_dir.exists() else []
+    """Raw media left on disk. The encrypted staff-evidence store (DEC-026) and dev key files are excluded,
+    but every evidence file must be ciphertext (no JPEG / PNG / video header readable on disk)."""
+    if not storage_dir.exists():
+        return []
+    raw: list[Path] = []
+    for p in storage_dir.rglob("*"):
+        if not p.is_file() or p.name.startswith(".dev_"):
+            continue
+        if p.relative_to(storage_dir).parts[0] == "evidence":
+            head = p.read_bytes()[:16]
+            assert not head.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF")) and b"ftyp" not in head, p
+            continue
+        raw.append(p)
+    return raw
 
 
 def _outcome(status: str, temporal_status: str = "PASS", reason: str = "TEST") -> VerificationOutcomeResponse:

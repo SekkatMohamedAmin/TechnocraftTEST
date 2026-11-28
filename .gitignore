@@ -82,3 +82,4 @@ ai/evaluation/results/consented/
 # Local-only developer files (dev credentials, launch configs, per-environment app config)
 .claude/
 config/dev.json
+admin/node_modules/*

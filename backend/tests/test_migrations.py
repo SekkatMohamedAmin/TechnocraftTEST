@@ -32,7 +32,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
     cfg = _make_alembic_config(db_url)
     head_rev = ScriptDirectory.from_config(cfg).get_current_head()
-    assert head_rev == "0010_staff_abac"
+    assert head_rev == "0012_biometric_evidence"
 
     command.upgrade(cfg, "head")
 
@@ -50,6 +50,11 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
             "users",
             "login_verifications",
             "staff_users",
+            "merchants",
+            "transaction_intents",
+            "transactions",
+            "ledger_entries",
+            "biometric_evidence",
             "alembic_version",
         }.issubset(tables)
 
@@ -77,6 +82,13 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
             payment_cols
         )
 
+        user_cols = {c["name"] for c in insp.get_columns("users")}
+        assert "phone_number" in user_cols
+        user_indexes = {idx["name"]: idx for idx in insp.get_indexes("users")}
+        assert user_indexes["ix_users_phone_number"]["unique"] == 1
+        ledger_fks = {fk["referred_table"] for fk in insp.get_foreign_keys("ledger_entries")}
+        assert {"transactions", "wallets"}.issubset(ledger_fks)
+
         # Foreign keys
         audit_fks = insp.get_foreign_keys("audit_events")
         assert any(fk["referred_table"] == "kyc_sessions" for fk in audit_fks)
@@ -98,7 +110,7 @@ def test_alembic_upgrade_head_and_downgrade_roundtrip(tmp_path: Path, monkeypatc
 
         with engine.begin() as conn:
             rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "0010_staff_abac"
+            assert rev == "0012_biometric_evidence"
 
         with pytest.raises(IntegrityError):
             with engine.begin() as conn:

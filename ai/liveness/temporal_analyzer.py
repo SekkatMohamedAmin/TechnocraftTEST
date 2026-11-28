@@ -152,18 +152,6 @@ def analyze_video_temporal_evidence(
                 usable=usable,
             )
         )
-        # Duplicate detection block removed – original block caused indentation errors and redundancy.
-
-                detection_status=det.status,
-                face_count=det.face_count,
-                detection_confidence=round(float(sel.score), 4) if sel is not None else None,
-                bbox=sel.bbox if sel is not None else None,
-                landmarks_5pt=[[round(float(v), 2) for v in pt] for pt in sel.landmarks_5pt] if sel is not None else None,
-                quality_decision=qual.decision,
-                quality_reasons=list(qual.reasons),
-                usable=usable,
-            )
-        )
 
     summary = stream_info.get("summary")
     assert isinstance(summary, VideoStreamSummary)
