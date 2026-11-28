@@ -46,3 +46,5 @@ Public celebrity/web datasets differ systematically from the **TECHNOCRAFT ENSIA
 4. **Path Forward (Without Unauthorized Data)**:
    - **Academic Offline Sanity Check (Kaggle CPU / Non-Commercial Eval Only, Pending Team Approval)**: Use **CALFW + AgeDB-30** (cross-age) and **CPLFW** (pose) strictly as *non-commercial academic reference benchmarks* to observe SFace's baseline ROC/AUC/EER behavior—**never** as production BEA calibration.
    - **Hackathon / Production Calibration**: Collect a small **consented synthetic/team-volunteer dataset** (with signed consent, simulated ID-print + mobile selfie pairs) under `data/synthetic/` or an encrypted local folder (never committed to Git).
+
+> **Update 2026-11-28**: the consented in-house route is approved. See `docs/CONSENTED_COLLECTION_PROTOCOL.md` and `ai/evaluation/calibrate.py`.
