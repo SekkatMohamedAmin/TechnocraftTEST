@@ -4,6 +4,34 @@ All commands below assume PowerShell from the repository root (`c:\Users\btwist\
 
 ---
 
+## 0. Reproducible Full Stack via Docker Compose
+
+Start the FastAPI backend (`http://127.0.0.1:8000`) and the Staff Review Portal (`http://127.0.0.1:3000`) in one command:
+
+```powershell
+docker compose up --build -d
+```
+
+Seed an `ADMIN` staff account inside the running `backend` container (first time only):
+
+```powershell
+docker compose exec backend python -m app.cli.seed_staff --username admin_local --password "<choose-strong-password>" --role ADMIN
+```
+
+Generate a fresh 6-digit TOTP code anytime:
+
+```powershell
+docker compose exec backend python -c "from app.db.session import SessionLocal; from sqlalchemy import select; from app.models.staff_user import StaffUser; from app.security.staff_crypto import compute_totp; db=SessionLocal(); u=db.scalar(select(StaffUser).where(StaffUser.username=='admin_local')); print(compute_totp(u.totp_secret)); db.close()"
+```
+
+Stop the stack (keeps persisted SQLite database in the `bea_backend_data` volume):
+
+```powershell
+docker compose down
+```
+
+---
+
 ## 1. FastAPI Backend (`http://0.0.0.0:8000`)
 
 ```powershell

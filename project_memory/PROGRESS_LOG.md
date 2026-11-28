@@ -1,5 +1,21 @@
 # Progress Log
 
+## 2026-11-28 — Staff portal dashboard (DEC-026), main merged, demo liveness switch (DEC-027)
+- Backend: encrypted evidence store (`models/evidence.py`, migration `0012_biometric_evidence`, `services/evidence_service.py`)
+  hooked before raw media deletion (ID uploads, KYC challenge video, payment step-up video); staff read models and routes
+  (`services/staff_insights_service.py`, `api/v1/staff_insights.py`: dashboard, accounts, transactions, attempts, evidence);
+  new ABAC permissions; dev-only demo seed (`services/demo_seed.py`, `python -m app.cli.demo_data`). `cryptography` added to
+  requirements (Fernet). Tests: `tests/test_staff_insights.py`.
+- Live HTTP smoke on a scratch DB (migrate → seed 40 customers / 93 transactions → staff login with TOTP → every new
+  endpoint): all 200, numbers consistent, no server errors. It caught duplicate receipt references on seeded rows (fixed).
+- Staff portal (`staff_portal/`): Dashboard (KPIs + inline-SVG charts, demo banner, 30 s refresh), Accounts, Transactions
+  + failed attempts, encrypted evidence gallery (also in KYC detail). `npm run build` passes. Not exercised in a browser.
+- Merged origin/main (6 commits: live pose confirmation, MANUAL_REVIEW onboarding with `kyc_badge` (`0013_user_kyc_badge`),
+  Docker Compose stack, liveness bypasses). Main's unconditional challenge PASS replaced by the gated DEC-027 switch (the 8
+  anti-fraud tests that main broke pass again); the app's face-check skip kept at the team lead's request; payments
+  blocked for PENDING_REVIEW accounts. Stale MANUAL_REVIEW submit test updated to main's intended behaviour.
+- Checks: backend 140 passed, AI 159 passed, staff portal build OK. Flutter not run (team lead asked not to).
+
 ## 2026-11-28 — Merged origin/main 28c4d43 (unexpected-turn handling) and repaired temporal_analyzer.py
 - Took `28c4d43` (MohamedAmin): `TURN_PENDING` evidence status, enrollment template kept for MANUAL_REVIEW sessions,
   `updated_at` refreshed on every KYC state change, `applicant_ref` on challenge issue, staff portal tweaks,

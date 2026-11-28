@@ -259,6 +259,9 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
       open(context, const QrPayment());
       return;
     }
+    if (value == 4 && live != null) {
+      unawaited(live!.refresh());
+    }
     if (value == tab) return;
     setState(() {
       tabDirection = value > tab ? 1 : -1;
@@ -1230,20 +1233,67 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    live!.bank.userLabel,
+                    live!.profile?.fullName ?? live!.bank.userLabel,
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const Text(
-                    'Connexion de démonstration (serveur de développement)',
-                    style: TextStyle(color: muted),
+                  Text(
+                    live!.profile?.customerNumber ??
+                        'Connexion de démonstration (serveur de développement)',
+                    style: const TextStyle(color: muted),
                   ),
                   const SizedBox(height: 8),
-                  live!.enrolled == true
-                      ? const _Verified('Biométrie enrôlée')
-                      : caption('Biométrie non enrôlée'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      live!.enrolled == true
+                          ? const _Verified('Biométrie enrôlée')
+                          : caption('Biométrie non enrôlée'),
+                      if (live!.profile != null)
+                        switch (live!.profile!.kycBadge) {
+                          'PENDING_REVIEW' => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.withValues(alpha: .16),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Examen manuel en cours',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
+                          'REJECTED' => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withValues(alpha: .14),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Vérification refusée',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
+                          _ => const _Verified('Identité validée'),
+                        },
+                    ],
+                  ),
                 ],
               ),
             )

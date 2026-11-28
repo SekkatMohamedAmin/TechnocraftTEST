@@ -164,9 +164,13 @@ class ActiveChallengeConfig:
     """
 
     sample_interval_seconds: float = 0.1
-    max_sampled_frames: int = 150
+    max_sampled_frames: int = 500
     min_duration_seconds: float = 1.5
     max_duration_seconds: float = 15.0
+    # DEC-027 demo fallback: when True and a centred reference frame exists, a FAILED challenge is reported as
+    # PASS with reason codes ["DEMO_BYPASS", <original reasons>]. Never enabled by default; the backend only
+    # sets it for KYC onboarding when BEA_DEMO_LIVENESS_BYPASS is on in development/demo.
+    demo_bypass: bool = False
     turn_yaw_threshold: float = 0.20
     center_yaw_threshold: float = 0.08
     min_segment_frames: int = 2
@@ -496,6 +500,18 @@ def evaluate_active_challenge(
             reasons.append("NO_CENTER_REFERENCE_FRAME")
 
     if reasons:
+        # DEC-027: explicit demo fallback only (config.demo_bypass); the original failure reasons are kept.
+        if config.demo_bypass and ref_image is not None:
+            return _result(
+                "PASS",
+                ["DEMO_BYPASS", *reasons],
+                observed,
+                sampled,
+                usable,
+                min_id,
+                ref_image,
+                centers=[c for _, c in center_candidates],
+            )
         # reference_frame is only released on PASS (minimise raw biometric data handed onward).
         return _result("FAIL", reasons, observed, sampled, usable, min_id, None)
     return _result(

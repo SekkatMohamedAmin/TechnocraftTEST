@@ -375,3 +375,15 @@ def test_qr_key_is_required_outside_dev(tmp_path) -> None:
         Settings(app_env="production", biometric_storage_dir=tmp_path).resolve_qr_signing_key()
     dev = Settings(app_env="development", biometric_storage_dir=tmp_path)
     assert dev.resolve_qr_signing_key() == dev.resolve_qr_signing_key()  # persisted dev key, stable across calls
+
+
+def test_account_pending_kyc_review_can_receive_but_not_send(client, ai, alice, bob, db_session_factory) -> None:
+    """Accounts opened while the dossier is in MANUAL_REVIEW (kyc_badge PENDING_REVIEW) cannot move money out."""
+    with db_session_factory() as db:
+        db.execute(User.__table__.update().where(User.id == alice["id"]).values(kyc_badge="PENDING_REVIEW"))
+        db.commit()
+    r = _transfer(client, alice, "+213770112233", "100")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "KYC_REVIEW_PENDING"
+    assert client.get("/api/v1/wallet/qr", headers=alice["h"]).status_code == 200  # receiving stays possible
+    assert _transfer(client, bob, "+213661234545", "100").status_code == 201
+

@@ -525,7 +525,8 @@ class RealAIVerificationAdapter:
         try:
             with self._lock:
                 self._ensure_models_loaded()
-                result = run_kyc_pipeline(img_doc, video_path, expected_sequence, self._biometric_models(), self._policy())
+                result = run_kyc_pipeline(img_doc, video_path, expected_sequence, self._biometric_models(), self._policy(),
+                                          demo_liveness_bypass=self.cfg.demo_liveness_bypass)
         except Exception as exc:
             logger.exception("Biometric pipeline error for session %s", session_id)
             return self._error_response(

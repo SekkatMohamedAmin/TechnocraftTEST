@@ -92,13 +92,15 @@ def test_real_adapter_liveness_unavailable_routes_to_manual_review_and_blocks_su
     assert ver_body["verification_result"]["passive_anti_spoofing"]["status"] == "UNAVAILABLE"
     assert ver_body["verification_result"]["temporal_liveness"]["status"] == "NOT_IMPLEMENTED"
 
+    # main a1377ed7: a dossier held in MANUAL_REVIEW may be submitted (the account opens with a PENDING_REVIEW
+    # badge), but the session itself stays in MANUAL_REVIEW until a staff decision.
     sub_res = client.post(
         f"/api/v1/kyc/sessions/{sid}/submit",
         json={"personal_information": {"city": "Algiers"}},
         headers=auth_headers_a,
     )
-    assert sub_res.status_code == 409
-    assert sub_res.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
+    assert sub_res.status_code == 200
+    assert client.get(f"/api/v1/kyc/sessions/{sid}", headers=auth_headers_a).json()["state"] == "MANUAL_REVIEW"
 
 
 def test_valid_full_flow_with_approved_adapter_and_audit_events(
@@ -238,3 +240,35 @@ def test_custom_injected_kyc_session_ttl_is_respected(db_session_factory) -> Non
         created = datetime.fromisoformat(body["created_at"])
         expires = datetime.fromisoformat(body["expires_at"])
         assert expires - created == timedelta(minutes=5)
+
+
+def _docs_submitted_session(client, headers) -> str:
+    sid = client.post("/api/v1/kyc/sessions", json={}, headers=headers).json()["session_id"]
+    res = client.post(f"/api/v1/kyc/sessions/{sid}/documents",
+                      json={"document_type": "national_id", "front_fixture_ref": "person_a_1",
+                            "back_fixture_ref": "person_a_1"}, headers=headers)
+    assert res.json()["state"] == "DOCUMENTS_SUBMITTED"
+    return sid
+
+
+def test_skipping_the_face_check_is_refused_without_the_demo_switch(client, auth_headers_a) -> None:
+    sid = _docs_submitted_session(client, auth_headers_a)
+    res = client.post(f"/api/v1/kyc/sessions/{sid}/submit", json={"personal_information": {}}, headers=auth_headers_a)
+    assert res.status_code == 409
+
+
+def test_demo_switch_lets_the_app_skip_the_face_check_and_audits_it(client, auth_headers_a, db_session_factory) -> None:
+    client.app.state.settings.demo_liveness_bypass = True  # the conftest settings run with app_env=development
+    try:
+        sid = _docs_submitted_session(client, auth_headers_a)
+        res = client.post(f"/api/v1/kyc/sessions/{sid}/submit", json={"personal_information": {}}, headers=auth_headers_a)
+        assert res.status_code == 200 and res.json()["biometric_enrolled"] is False
+    finally:
+        client.app.state.settings.demo_liveness_bypass = False
+    with db_session_factory() as db:
+        from app.models.audit_event import AuditEvent
+        from sqlalchemy import select
+
+        events = db.scalars(select(AuditEvent.event_type).where(AuditEvent.session_id == sid)).all()
+    assert "DOSSIER_SUBMITTED_WITHOUT_FACE_CHECK_DEMO" in events
+

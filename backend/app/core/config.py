@@ -93,6 +93,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # DEC-027: demo fallback for real-phone onboarding when the head-turn check fails. Off by default; refused
+    # outside development/demo. KYC onboarding only (never login or payments); results are labelled DEMO_BYPASS.
+    demo_liveness_bypass: bool = False
+
+    @model_validator(mode="after")
+    def _demo_bypass_only_in_dev_or_demo(self) -> "Settings":
+        if self.demo_liveness_bypass and self.app_env.strip().lower() not in ("development", "demo"):
+            raise ValueError("BEA_DEMO_LIVENESS_BYPASS is only permitted when BEA_APP_ENV is development or demo.")
+        return self
+
     @model_validator(mode="after")
     def _active_challenge_only_in_dev_or_demo(self) -> "Settings":
         # DEC-015: active-challenge approval relies on fixture ID documents and weak liveness.

@@ -133,6 +133,14 @@ def _active_customer(db: Session, user_id: str) -> User:
     return user
 
 
+def _payer(db: Session, user_id: str) -> User:
+    """An active customer whose identity a human has approved (accounts opened from MANUAL_REVIEW wait)."""
+    user = _active_customer(db, user_id)
+    if getattr(user, "kyc_badge", "APPROVED") == "PENDING_REVIEW":
+        raise _err("KYC_REVIEW_PENDING", "Payments open once your identity check is approved.", 403)
+    return user
+
+
 # ------------------------------------------------------------------------------------- risk policy
 
 
@@ -255,7 +263,7 @@ def _intent_response(intent: TransactionIntent) -> IntentResponse:
 
 
 def create_intent(db: Session, actor_user_id: str, payload: CreateIntentRequest, cfg: Settings = default_settings) -> IntentResponse:
-    payer = _active_customer(db, actor_user_id)
+    payer = _payer(db, actor_user_id)
     if step_up_service.get_active_template(db, payer.id) is None:
         raise _err("BIOMETRIC_NOT_ENROLLED", "Complete account opening (face enrollment) before paying.", 409)
     kind, cp_id, display, reference, fixed = _resolve(db, payer, payload, cfg)
@@ -448,7 +456,7 @@ def confirm_intent(
 ) -> ReceiptResponse:
     intent = _owned_intent(db, intent_id, actor_user_id)
     _require_pending(db, intent)
-    payer = _active_customer(db, actor_user_id)
+    payer = _payer(db, actor_user_id)
     if OTP in intent.required_factors:
         _check_otp(db, intent, payload.otp, cfg)
 

@@ -1,4 +1,9 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { SubjectEvidenceGallery } from "./components/EvidenceImage";
+import { badgeClass } from "./ui";
+import Accounts from "./views/Accounts";
+import Dashboard from "./views/Dashboard";
+import Transactions from "./views/Transactions";
 import {
   CreateStaffAgentResponse,
   KycQueueQuery,
@@ -24,7 +29,7 @@ import {
   updateStaffAgent,
 } from "./api";
 
-type Tab = "telemetry" | "queue" | "logins" | "agents" | "audit";
+type Tab = "dashboard" | "accounts" | "transactions" | "telemetry" | "queue" | "logins" | "agents" | "audit";
 
 const ALL_PERMISSIONS = [
   "kyc:read",
@@ -35,6 +40,9 @@ const ALL_PERMISSIONS = [
   "audit:read",
   "users:unlock",
   "staff:manage",
+  "evidence:read",
+  "accounts:read",
+  "transactions:read",
 ];
 
 interface StageEntry {
@@ -45,20 +53,6 @@ interface StageEntry {
   detail?: string;
   reason?: string;
   data?: Record<string, unknown>;
-}
-
-function badgeClass(status: string | undefined): string {
-  const s = (status ?? "").toUpperCase();
-  if (["OK", "PASS", "APPROVED", "BIOMETRIC_APPROVED", "MATCH", "ACCEPTABLE", "ACTIVE", "CONSUMED", "PARSED"].includes(s)) {
-    return "badge badge-pass";
-  }
-  if (["FAIL", "REJECTED", "BIOMETRIC_REJECTED", "FACE_MISMATCH", "RETAKE_REQUIRED", "LOCKED_REVERIFY", "ERROR"].includes(s)) {
-    return "badge badge-fail";
-  }
-  if (["WARNING", "MANUAL_REVIEW", "REVIEW", "RETRY", "SKIPPED"].includes(s)) {
-    return "badge badge-warn";
-  }
-  return "badge badge-info";
 }
 
 function fmtScore(val: unknown): string {
@@ -107,7 +101,7 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [tab, setTab] = useState<Tab>("telemetry");
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
@@ -167,6 +161,17 @@ export default function App() {
     (perm: string) => Boolean(session && (session.role === "ADMIN" || session.permissions.includes(perm))),
     [session],
   );
+
+  // HTTP 401 from the DEC-026 views: same as Sign Out (token is only held in memory).
+  const handleUnauthorized = useCallback(() => {
+    setSession(null);
+    setLoginError("Your session has expired. Please sign in again.");
+  }, []);
+
+  const openKycSession = useCallback((sessionId: string) => {
+    setSelectedId(sessionId);
+    setTab("queue");
+  }, []);
 
   // Live SSE Telemetry stream
   useEffect(() => {
@@ -260,6 +265,7 @@ export default function App() {
     try {
       const tok = await staffLogin(username.trim(), password, totpCode.trim());
       setSession(tok);
+      setTab(tok.role === "ADMIN" || tok.permissions.includes("kyc:read") ? "dashboard" : "telemetry");
       setPassword("");
       setTotpCode("");
     } catch (err) {
@@ -408,6 +414,21 @@ export default function App() {
 
       <main className="container">
         <div className="tabs">
+          {hasPerm("kyc:read") && (
+            <button className={`tab-btn ${tab === "dashboard" ? "active" : ""}`} onClick={() => setTab("dashboard")}>
+              Dashboard
+            </button>
+          )}
+          {hasPerm("accounts:read") && (
+            <button className={`tab-btn ${tab === "accounts" ? "active" : ""}`} onClick={() => setTab("accounts")}>
+              Accounts
+            </button>
+          )}
+          {hasPerm("transactions:read") && (
+            <button className={`tab-btn ${tab === "transactions" ? "active" : ""}`} onClick={() => setTab("transactions")}>
+              Transactions
+            </button>
+          )}
           <button className={`tab-btn ${tab === "telemetry" ? "active" : ""}`} onClick={() => setTab("telemetry")}>
             Live Onboardings &amp; Logins
           </button>
@@ -433,6 +454,31 @@ export default function App() {
 
         {actionError && <div className="error-banner">{actionError}</div>}
         {actionMessage && <div className="status-banner">{actionMessage}</div>}
+
+        {tab === "dashboard" && (
+          <Dashboard
+            token={session.access_token}
+            hasPerm={hasPerm}
+            onUnauthorized={handleUnauthorized}
+            onOpenQueue={() => {
+              setQueueFilter((f) => ({ ...f, state: "MANUAL_REVIEW" }));
+              setTab("queue");
+            }}
+          />
+        )}
+
+        {tab === "accounts" && (
+          <Accounts
+            token={session.access_token}
+            hasPerm={hasPerm}
+            onUnauthorized={handleUnauthorized}
+            onOpenKycSession={openKycSession}
+          />
+        )}
+
+        {tab === "transactions" && (
+          <Transactions token={session.access_token} hasPerm={hasPerm} onUnauthorized={handleUnauthorized} />
+        )}
 
         {tab === "telemetry" && (
           <div>
@@ -806,6 +852,19 @@ export default function App() {
                             </div>
                           )}
                         </div>
+                      </div>
+                    )}
+
+                    {/* Evidence images kept for this dossier (DEC-026) */}
+                    {hasPerm("evidence:read") && (
+                      <div style={{ marginTop: 14 }}>
+                        <h4>Evidence Images (ID recto / verso &amp; liveness frames)</h4>
+                        <SubjectEvidenceGallery
+                          key={detail.session_id}
+                          token={session.access_token}
+                          subjectId={detail.session_id}
+                          onUnauthorized={handleUnauthorized}
+                        />
                       </div>
                     )}
 

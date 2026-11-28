@@ -203,3 +203,11 @@ def test_demo_seed_is_refused_in_production(db_session_factory, tmp_path) -> Non
     with db_session_factory() as db, pytest.raises(Exception) as exc:
         demo_seed.seed_demo(db, prod)
     assert getattr(exc.value, "code", None) == "DEMO_SEED_FORBIDDEN"
+
+
+def test_demo_liveness_bypass_is_refused_outside_dev(tmp_path) -> None:
+    """DEC-027: the onboarding fallback can never be switched on in production."""
+    with pytest.raises(ValueError):
+        Settings(app_env="production", demo_liveness_bypass=True, biometric_storage_dir=tmp_path)
+    assert Settings(app_env="demo", demo_liveness_bypass=True, biometric_storage_dir=tmp_path).demo_liveness_bypass
+    assert Settings(app_env="development", biometric_storage_dir=tmp_path).demo_liveness_bypass is False

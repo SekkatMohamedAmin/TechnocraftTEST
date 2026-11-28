@@ -103,6 +103,7 @@ class ApiBankBackend extends BankBackend {
       userId: _string(json, 'user_id'),
       customerNumber: _string(json, 'customer_number'),
       status: _string(json, 'status'),
+      kycBadge: json['kyc_badge']?.toString() ?? 'APPROVED',
       email: json['email']?.toString(),
       fullName: json['full_name']?.toString(),
     );
@@ -177,12 +178,17 @@ class ApiBankBackend extends BankBackend {
     authenticated: true,
   );
 
+  @override
+  LivenessGuidanceSession loginGuidanceSession(String verificationId) =>
+      openLoginGuidanceSession(_api, verificationId);
+
   static LivenessGuidanceSession openLoginGuidanceSession(
     ApiClient api,
     String loginVerificationId,
   ) => ApiGuidanceSession(
     api: api,
-    guidePath: '/api/v1/auth/login/${Uri.encodeComponent(loginVerificationId)}/guide',
+    guidePath:
+        '/api/v1/auth/login/${Uri.encodeComponent(loginVerificationId)}/guide',
     authenticated: false,
   );
 

@@ -55,7 +55,7 @@ PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.VERIFYING.value: [],
     KYCState.BIOMETRIC_APPROVED.value: ["submit_dossier"],
     KYCState.BIOMETRIC_REJECTED.value: [],
-    KYCState.MANUAL_REVIEW.value: [],
+    KYCState.MANUAL_REVIEW.value: ["submit_dossier"],
     KYCState.SUBMITTED.value: [],
     KYCState.EXPIRED.value: [],
 }
@@ -425,6 +425,10 @@ def verify_biometrics(
         session.enrollment_embedding = outcome.enrollment_embedding
     if next_state != KYCState.DOCUMENTS_SUBMITTED.value:
         _purge_document_media(session, cfg)
+    if "DEMO_BYPASS" in str(session.pipeline_result):
+        # DEC-027: the head-turn check failed and the dev/demo fallback let onboarding continue.
+        record_audit_event(db, session.id, "LIVENESS_DEMO_BYPASS_USED", from_state=prev, to_state=next_state,
+                           details={"verification_id": outcome.verification_id, "actor_user_id": actor_user_id})
     record_audit_event(
         db,
         session.id,
@@ -451,12 +455,14 @@ def submit_dossier(
     cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
-    if session.state != KYCState.BIOMETRIC_APPROVED.value:
-        detail = (
-            "Session is held in MANUAL_REVIEW and cannot be auto-submitted."
-            if session.state == KYCState.MANUAL_REVIEW.value
-            else "Biometric verification approval is required before dossier submission."
-        )
+    # A dossier needs a face verification. DEC-027 exception: with the dev/demo switch BEA_DEMO_LIVENESS_BYPASS
+    # on, the app may skip the face-check page and submit from DOCUMENTS_SUBMITTED; the account then opens as
+    # PENDING_REVIEW with no face template (no AI login, no payments) and the skip is audited.
+    allowed = [KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value]
+    if cfg.demo_liveness_bypass:
+        allowed.append(KYCState.DOCUMENTS_SUBMITTED.value)
+    if session.state not in allowed:
+        detail = "Biometric verification approval is required before dossier submission."
         record_audit_event(
             db,
             session.id,
@@ -468,10 +474,16 @@ def submit_dossier(
         raise InvalidTransitionError(session.state, "submit_dossier", detail=detail)
 
     prev = session.state
+    is_manual_review = prev == KYCState.MANUAL_REVIEW.value
+    skipped_face_check = prev == KYCState.DOCUMENTS_SUBMITTED.value
+    if skipped_face_check:
+        record_audit_event(db, session.id, "DOSSIER_SUBMITTED_WITHOUT_FACE_CHECK_DEMO", from_state=prev,
+                           details={"actor_user_id": actor_user_id, "switch": "BEA_DEMO_LIVENESS_BYPASS"})
     now = _utcnow()
     dossier_id = f"kyc_dos_{uuid.uuid4().hex[:12]}"
     session.dossier_id = dossier_id
-    session.state = KYCState.SUBMITTED.value
+    if not is_manual_review:
+        session.state = KYCState.SUBMITTED.value
 
     effective_user_id = actor_user_id
     customer_number: Optional[str] = None
@@ -481,7 +493,11 @@ def submit_dossier(
         from app.services.auth_service import create_account_for_onboarding
 
         user, access_token, expires_in = create_account_for_onboarding(
-            db, session, payload.personal_information, cfg=cfg
+            db,
+            session,
+            payload.personal_information,
+            cfg=cfg,
+            kyc_badge="PENDING_REVIEW" if (is_manual_review or skipped_face_check) else "APPROVED",
         )
         effective_user_id = user.id
         customer_number = user.customer_number

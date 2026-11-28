@@ -16,6 +16,8 @@ Prioritized tasks with measurable acceptance criteria.
 
 During the same device walkthrough, check that dragging each handle on a tilted card produces a crop at the four selected edges, the accepted front and back replace their samples, and missing or misread address fields can be corrected before the challenge.
 
+Pause on a requested head turn and verify that the prompt stays on that pose. Confirm the correct turn advances the prompt and an incomplete recording at the overall limit returns to retry without uploading.
+
 ## 1. [P0] Validate the active challenge on real, consented recordings (`KI-12`)
 - Record team-volunteer head-turn videos on the target phones (mp4). Measure the yaw ranges, the identity cosine at about 30° yaw, and whether the files are mirrored. Adjust the `ActiveChallengeConfig` thresholds only from those measurements.
 - **Acceptance**: at least 10 consented clips per person pass the correct challenge, and the same clips fail mismatched challenges. Results are recorded in `ai/evaluation/results/`.

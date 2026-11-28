@@ -9,6 +9,8 @@ import '../network/api_exception.dart';
 /// is configured. Every biometric decision in connected mode is made by the
 /// server; nothing here ever reports "verified" on its own.
 abstract class BankBackend {
+  LivenessGuidanceSession? loginGuidanceSession(String verificationId) => null;
+
   /// `true` when operations reach a real server. Screens use it to decide
   /// whether to run the connected flow or the local design preview.
   bool get isLive;
@@ -240,12 +242,14 @@ class UserProfile {
     required this.userId,
     required this.customerNumber,
     required this.status,
+    this.kycBadge = 'APPROVED',
     this.email,
     this.fullName,
   });
   final String userId;
   final String customerNumber;
   final String status;
+  final String kycBadge;
   final String? email;
   final String? fullName;
 }

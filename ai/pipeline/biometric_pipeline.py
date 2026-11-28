@@ -446,11 +446,18 @@ def run_kyc_pipeline(
     expected_sequence: Sequence[str],
     models: BiometricModels,
     policy: DecisionPolicy = DecisionPolicy(),
+    demo_liveness_bypass: bool = False,
 ) -> PipelineResult:
-    """Onboarding: ID portrait vs live challenge selfie."""
+    """Onboarding: ID portrait vs live challenge selfie.
+
+    `demo_liveness_bypass` (DEC-027, dev/demo only) lets a failed head-turn challenge continue to the face match,
+    labelled DEMO_BYPASS. The step-up / login pipeline below never takes this flag.
+    """
     t_start = time.perf_counter()
     id_branch = process_id_image(id_image, models, policy.match_threshold)
-    live = process_live_video(video_path, expected_sequence, models, liveness_threshold=policy.liveness_threshold)
+    live = process_live_video(video_path, expected_sequence, models,
+                              challenge_config=ActiveChallengeConfig(demo_bypass=demo_liveness_bypass),
+                              liveness_threshold=policy.liveness_threshold)
     blocking = [r for r in (id_branch.blocking_reason, live.blocking_reason) if r]
     return _finish(
         id_branch.stages + live.stages,

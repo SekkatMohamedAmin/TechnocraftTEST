@@ -282,3 +282,33 @@ any string was accepted as a QR, and there was no risk policy.
 registered with a CLI, not a portal; limits are checked before the atomic block (a concurrent burst on SQLite is
 serialised by the database, on PostgreSQL the daily-limit check would need a row lock); no push notifications; offline
 mode not built. The legacy `/payments/*` routes remain for backward compatibility.
+
+## DEC-026 — Staff Portal: Dashboard, Accounts, Transactions and Encrypted Evidence Images (2026-11-28)
+
+**Decision** (team lead answers): staff see real ID images and video frames, kept **encrypted for 30 days**
+(Fernet, `BEA_EVIDENCE_ENCRYPTION_KEY`, required outside development/demo), served only through an audited endpoint
+(`EVIDENCE_VIEWED`). Raw uploads and videos are still deleted after the AI decision; the kept copy is a re-encoded JPEG
+(EXIF dropped, max 1600 px documents / 720 px frames): ID recto/verso, 3 KYC challenge frames, 1 frame per payment
+step-up. New ABAC permissions: `evidence:read`, `accounts:read`, `transactions:read` (SUPERVISOR all; REVIEWER evidence +
+accounts; AUDITOR accounts + transactions). Dashboard numbers come only from real rows; a dev-only seed
+(`python -m app.cli.demo_data seed|purge`) creates labelled synthetic customers, dossiers, merchants and double-entry
+transactions, with no images, templates or AI scores. API_CONTRACT §13.
+
+## DEC-027 — Demo Liveness Fallback Behind an Explicit Switch (2026-11-28)
+
+**Context**: real-phone head-turn checks were failing during the app preview. `main` (57e6d550, e68f76ec) hard-coded
+the challenge to PASS for any video with a face, in every environment and for onboarding, login and payments (a
+static photo or a mid-video face swap passed), and the app skipped the face-check page.
+
+**Decision** (team lead answer: "Demo switch, onboarding"): `BEA_DEMO_LIVENESS_BYPASS` (default off; the server
+refuses to start with it on unless `BEA_APP_ENV` is development/demo).
+- With it on, a failed head-turn challenge in **KYC onboarding** continues as PASS labelled
+  `["DEMO_BYPASS", <real reasons>]`, the face match still runs, and `LIVENESS_DEMO_BYPASS_USED` is audited.
+- At the team lead's request the app currently skips the face-check page (main's e68f76ec restored); the server
+  accepts that submission only with the switch on, audits `DOSSIER_SUBMITTED_WITHOUT_FACE_CHECK_DEMO`, and opens the
+  account as `PENDING_REVIEW` with no face template (so no AI face login and no payments for that account).
+- Face login and payment step-ups never take the fallback. Accounts with `kyc_badge = PENDING_REVIEW` (also those opened
+  from MANUAL_REVIEW, main a1377ed7) can receive money but cannot send it (`403 KYC_REVIEW_PENDING`).
+- The switch is on in `.claude/run_backend_dev.ps1` (local) and `docker-compose.yml` (default true, dev/demo stack).
+
+**To undo for the real demo**: set `BEA_DEMO_LIVENESS_BYPASS=false` and revert the `run()` skip in `lib/connected.dart`.

@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/vite-env.d.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/ui.tsx","./src/vite-env.d.ts","./src/components/charts.tsx","./src/components/evidenceimage.tsx","./src/views/accounts.tsx","./src/views/dashboard.tsx","./src/views/transactions.tsx"],"version":"5.9.3"}

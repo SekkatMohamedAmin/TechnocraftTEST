@@ -733,11 +733,18 @@ class _AccountLoginState extends State<AccountLogin> {
         _identifier.text.trim(),
       );
       if (!mounted) return;
-      final video = await live.recordChallenge(
-        context,
-        challenge,
-        'Connexion sécurisée',
-      );
+      final guidance = live.bank.loginGuidanceSession(challenge.id);
+      final RecordedVideo? video;
+      try {
+        video = await live.recordChallenge(
+          context,
+          challenge,
+          'Connexion sécurisée',
+          guidanceSession: guidance,
+        );
+      } finally {
+        await guidance?.close();
+      }
       if (video == null || !mounted) return;
       await live.bank.uploadLoginVideo(challenge.id, video);
       await live.bank.verifyLogin(challenge.id);
@@ -1143,11 +1150,18 @@ class _SignInState extends State<SignIn> {
     try {
       final challenge = await live.bank.createLoginChallenge(identifier);
       if (!mounted) return;
-      final video = await live.recordChallenge(
-        context,
-        challenge,
-        'Connexion Face ID BEA',
-      );
+      final guidance = live.bank.loginGuidanceSession(challenge.id);
+      final RecordedVideo? video;
+      try {
+        video = await live.recordChallenge(
+          context,
+          challenge,
+          'Connexion Face ID BEA',
+          guidanceSession: guidance,
+        );
+      } finally {
+        await guidance?.close();
+      }
       if (!mounted || video == null) return;
       await live.bank.uploadLoginVideo(challenge.id, video);
       await live.bank.verifyBiometricLogin(challenge.id);

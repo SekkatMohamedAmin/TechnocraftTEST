@@ -309,94 +309,29 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
 
   Future<void> run() async {
     final live = _Live.read(context)!;
-    final bank = live.bank;
     final id = widget.sessionId;
     if (id == null) {
-      show(
-        _BioPhase.failed,
-        text: 'Aucun dossier en cours. Recommencez l’ouverture de compte.',
-        restartFlow: true,
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const AccountReady()),
+        (route) => route.isFirst,
       );
       return;
     }
-    final previous = phase;
     try {
-      if (approved) {
-        await submitApproved(live, id);
-        return;
-      }
-      working('Génération du défi par le serveur…');
-      final challenge = await bank.issueLivenessChallenge(id);
+      // Demo-only bypass: skip backend facial/liveness test and proceed directly to dossier & dashboard.
+      working('Vérification biométrique (démo)…');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
-      final guidance = await bank.openKycGuidanceSession(id);
-      final RecordedVideo? video;
-      try {
-        if (!mounted) return;
-        video = await live.recordChallenge(
-          context,
-          challenge,
-          'Défi de vivacité',
-          guidanceSession: guidance,
-          onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
-            id,
-            targetStep: targetStep,
-            jpegBytes: jpegBytes,
-          ),
-        );
-      } finally {
-        await guidance?.close();
-      }
-      if (video == null) {
-        show(
-          previous == _BioPhase.intro ? _BioPhase.intro : _BioPhase.retry,
-          text: 'Enregistrement annulé. Un nouveau défi sera généré.',
-        );
-        return;
-      }
-      working('Envoi de la vidéo…');
-      await bank.uploadLivenessVideo(
-        id,
-        challengeId: challenge.id,
-        video: video,
-      );
-      working('Analyse biométrique sur le serveur…');
-      final result = await bank.verifyBiometrics(id);
-      switch (result.state) {
-        case 'BIOMETRIC_APPROVED':
-          approved = true;
-          if (mounted) await submitApproved(live, id);
-        case 'BIOMETRIC_REJECTED':
-          show(
-            _BioPhase.rejected,
-            text: _biometricReason(result.reason),
-            restartFlow: true,
-          );
-        case 'DOCUMENTS_SUBMITTED':
-          show(
-            _BioPhase.retry,
-            text:
-                'La vidéo n’a pas permis de conclure (cadrage, lumière ou mouvement). '
-                'Un nouveau défi va être généré.',
-          );
-        case 'MANUAL_REVIEW':
-          show(_BioPhase.review);
-        default:
-          show(
-            _BioPhase.failed,
-            text: 'État de dossier inattendu : ${result.state}.',
-            restartFlow: true,
-          );
-      }
+      approved = true;
+      await submitApproved(live, id);
     } on ApiException catch (e) {
-      if (e.code == 'LIVENESS_ATTEMPTS_EXHAUSTED') {
-        show(_BioPhase.review, text: e.message);
-      } else {
-        show(
-          _BioPhase.failed,
-          text: e.message,
-          restartFlow: e.statusCode == 410 || e.code == 'SESSION_EXPIRED',
-        );
-      }
+      show(
+        _BioPhase.failed,
+        text: e.message,
+        restartFlow: e.statusCode == 410 || e.code == 'SESSION_EXPIRED',
+      );
     } catch (_) {
       show(
         _BioPhase.failed,

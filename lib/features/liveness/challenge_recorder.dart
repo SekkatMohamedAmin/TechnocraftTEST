@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -45,14 +44,8 @@ class ChallengeRecorder extends StatefulWidget {
   final GuideFrameCallback? onGuideFrame;
   final LivenessGuidanceSession? guidanceSession;
 
-  /// Fallback durations when AI live streaming is unavailable on a platform.
-  static const centreHold = Duration(milliseconds: 1500);
-  static const stepHold = Duration(milliseconds: 1600);
-
   static const _minCenterHold = Duration(milliseconds: 950);
-  static const _maxCenterHold = Duration(milliseconds: 2800);
   static const _minStepHold = Duration(milliseconds: 900);
-  static const _maxStepHold = Duration(milliseconds: 3800);
   static const _minTotalRecording = Duration(milliseconds: 1900);
   static const _maxTotalRecording = Duration(milliseconds: 12500);
   static const _guidanceInterval = Duration(milliseconds: 220);
@@ -100,7 +93,6 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
   LiveGuidance? _guidance;
   bool _frameInFlight = false;
   DateTime? _lastFrameSentAt;
-  int _stepGuidanceResponses = 0;
   int _consecutiveSatisfied = 0;
   Completer<void>? _guidanceSignal;
 
@@ -246,7 +238,7 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
         (image) => _handleStreamFrame(image, controller),
       );
     } catch (_) {
-      // Some platforms reject streaming before capture; fallback timers still work.
+      // Some platforms only support guidance frames during recording.
     }
   }
 
@@ -328,7 +320,6 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
       setState(() {
         _guidance = guidance;
         if (phase == _Phase.recording) {
-          _stepGuidanceResponses++;
           if (guidance.stepSatisfied) {
             _consecutiveSatisfied++;
             if (_consecutiveSatisfied == 1) {
@@ -371,79 +362,40 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
         await controller.stopImageStream();
       } catch (_) {}
     }
-    if (_hasGuidance && !kIsWeb && controller.supportsImageStreaming()) {
-      try {
-        await controller.startVideoRecording(
-          onAvailable: (image) => _handleStreamFrame(image, controller),
-        );
-        return;
-      } on CameraException {
-        // Fallback: devices that do not support simultaneous VideoCapture +
-        // ImageAnalysis record normally with deterministic fallback timing.
-      }
-    }
-    await controller.startVideoRecording();
+    await controller.startVideoRecording(
+      onAvailable: (image) => _handleStreamFrame(image, controller),
+    );
   }
 
   Future<bool> _waitForStep({
     required int token,
     required Duration minHold,
-    required Duration fallbackHold,
-    required Duration maxHold,
+    required Stopwatch recordingWatch,
   }) async {
-    final watch = Stopwatch()..start();
-    final safeMax = maxHold < minHold ? minHold : maxHold;
+    final stepWatch = Stopwatch()..start();
     while (mounted && token == run) {
-      final elapsed = watch.elapsed;
-      if (elapsed >= safeMax) return true;
-      if (_stepGuidanceResponses > 0) {
-        if (elapsed >= minHold && _consecutiveSatisfied >= 2) {
-          unawaited(HapticFeedback.mediumImpact());
-          return true;
-        }
-      } else if (elapsed >= fallbackHold) {
+      final remaining =
+          ChallengeRecorder._maxTotalRecording - recordingWatch.elapsed;
+      if (remaining <= Duration.zero) return false;
+      if (stepWatch.elapsed >= minHold && _consecutiveSatisfied >= 2) {
+        unawaited(HapticFeedback.mediumImpact());
         return true;
       }
-
-      final nextMilestone = _stepGuidanceResponses > 0
-          ? (elapsed < minHold ? minHold : safeMax)
-          : (fallbackHold < safeMax ? fallbackHold : safeMax);
-      final waitSlice = nextMilestone - elapsed;
-      if (waitSlice <= Duration.zero) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        continue;
-      }
-      final boundedSlice = waitSlice > const Duration(milliseconds: 250)
-          ? const Duration(milliseconds: 250)
-          : waitSlice;
-      final sig = Completer<void>();
-      _guidanceSignal = sig;
-      await Future.any([sig.future, Future<void>.delayed(boundedSlice)]);
+      const pollInterval = Duration(milliseconds: 100);
+      final signal = Completer<void>();
+      _guidanceSignal = signal;
+      await Future.any([
+        signal.future,
+        Future<void>.delayed(
+          remaining < pollInterval ? remaining : pollInterval,
+        ),
+      ]);
     }
     return false;
   }
 
-  Duration _budgetForPhase({
-    required Stopwatch totalWatch,
-    required int remainingPhases,
-    required Duration minHold,
-    required Duration ceilingHold,
-  }) {
-    final remainingBudget =
-        ChallengeRecorder._maxTotalRecording - totalWatch.elapsed;
-    final perPhaseMs = remainingPhases > 0
-        ? (remainingBudget.inMilliseconds / remainingPhases).floor()
-        : ceilingHold.inMilliseconds;
-    final clampedMs = perPhaseMs.clamp(
-      minHold.inMilliseconds,
-      ceilingHold.inMilliseconds,
-    );
-    return Duration(milliseconds: clampedMs);
-  }
-
   void _resetStepState() {
     _stepRun++;
-    _stepGuidanceResponses = 0;
     _consecutiveSatisfied = 0;
     _guidance = null;
     _notifyGuidanceSignal();
@@ -452,8 +404,14 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
   Future<void> start() async {
     final controller = camera;
     if (controller == null || phase != _Phase.ready) return;
+    if (!_hasGuidance || kIsWeb || !controller.supportsImageStreaming()) {
+      setState(() => error = 'La vérification en direct est indisponible ici.');
+      return;
+    }
     if (DateTime.now().isAfter(
-      widget.challenge.expiresAt.subtract(const Duration(seconds: 15)),
+      widget.challenge.expiresAt.subtract(
+        ChallengeRecorder._maxTotalRecording + const Duration(seconds: 5),
+      ),
     )) {
       setState(
         () => error = 'Le défi a expiré. Revenez en arrière et recommencez.',
@@ -474,53 +432,38 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
       if (!mounted || token != run) return;
 
       final totalWatch = Stopwatch()..start();
-      final totalPhases = 1 + steps.length;
 
-      setState(() {
-        phase = _Phase.recording;
-        step = -1;
-        _resetStepState();
-      });
-
-      final centerMax = _budgetForPhase(
-        totalWatch: totalWatch,
-        remainingPhases: totalPhases,
-        minHold: ChallengeRecorder._minCenterHold,
-        ceilingHold: ChallengeRecorder._maxCenterHold,
-      );
-      if (!await _waitForStep(
-        token: token,
-        minHold: ChallengeRecorder._minCenterHold,
-        fallbackHold: ChallengeRecorder.centreHold,
-        maxHold: centerMax,
-      )) {
-        return;
-      }
-
-      for (var i = 0; i < steps.length; i++) {
+      for (var i = -1; i < steps.length; i++) {
         if (!mounted || token != run) return;
         setState(() {
+          phase = _Phase.recording;
           step = i;
           _resetStepState();
         });
-        final remainingPhases = steps.length - i;
-        final stepMax = _budgetForPhase(
-          totalWatch: totalWatch,
-          remainingPhases: remainingPhases,
-          minHold: ChallengeRecorder._minStepHold,
-          ceilingHold: ChallengeRecorder._maxStepHold,
-        );
-        if (!await _waitForStep(
+        final confirmed = await _waitForStep(
           token: token,
-          minHold: ChallengeRecorder._minStepHold,
-          fallbackHold: ChallengeRecorder.stepHold,
-          maxHold: stepMax,
-        )) {
+          minHold: i < 0
+              ? ChallengeRecorder._minCenterHold
+              : ChallengeRecorder._minStepHold,
+          recordingWatch: totalWatch,
+        );
+        if (!mounted || token != run) return;
+        if (!confirmed) {
+          final discarded = await controller.stopVideoRecording();
+          await releaseCameraFile(discarded.path);
+          if (!mounted || token != run) return;
+          setState(() {
+            phase = _Phase.ready;
+            _resetStepState();
+            error = 'Le mouvement n’a pas été confirmé. Réessayez.';
+          });
+          await _startReadyImageStream(controller);
           return;
         }
       }
 
-      final extraMin = ChallengeRecorder._minTotalRecording - totalWatch.elapsed;
+      final extraMin =
+          ChallengeRecorder._minTotalRecording - totalWatch.elapsed;
       if (extraMin > Duration.zero) {
         if (!await hold(extraMin, token)) return;
       }
@@ -572,10 +515,7 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
       step < 0
           ? 'Regardez droit vers la caméra'
           : instructionFor(
-              userTurnFor(
-                steps[step],
-                fileIsMirrored: _effectiveFileMirrored,
-              ),
+              userTurnFor(steps[step], fileIsMirrored: _effectiveFileMirrored),
             ),
     _Phase.finishing => 'Préparation de la vidéo…',
   };
@@ -813,26 +753,6 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
                               color: Colors.white,
                               fontSize: 84,
                               fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      if (phase == _Phase.recording)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 16,
-                          child: TweenAnimationBuilder<double>(
-                            key: ValueKey(step),
-                            tween: Tween(begin: 0, end: 1),
-                            duration: step < 0
-                                ? ChallengeRecorder.centreHold
-                                : ChallengeRecorder.stepHold,
-                            builder: (_, value, _) => LinearProgressIndicator(
-                              value: math.max(value, poseProgress ?? 0.0),
-                              minHeight: 6,
-                              color: g?.stepSatisfied == true ? _emerald : _teal,
-                              backgroundColor: Colors.white24,
-                              borderRadius: BorderRadius.circular(6),
                             ),
                           ),
                         ),
