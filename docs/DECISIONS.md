@@ -233,3 +233,7 @@ be shorter than the real one, so the minimum-duration check is not weakened.
 - **Decision**: Run live card-edge guidance with `document_scan` (Apple Vision on iOS and OpenCV on Android) and live face bounds with Google ML Kit. Draw actual detected geometry over the camera preview, with a clearly labeled searching/error state when no real geometry is available. Keep capture manual and leave identity/liveness approval to the existing server flow; these detectors only help position a document or face in the camera.
 - **Native setup**: iOS includes the ML Kit face detector resource bundle and linker flags required by the plugin. Android camera YUV420 frames are converted to NV21 for the ML Kit face detector.
 - **Validation**: `dart analyze lib`, `flutter build ios --release --no-codesign`, and `flutter build apk --release` succeed. Physical-device overlay alignment and camera behavior remain to be validated.
+
+### Document and address review · 2026-11-28
+
+Detect corners on each full-resolution still before cropping so preview scaling cannot shift the crop. The applicant can adjust the selected corners before confirming. The same colour JPEG supplies the review, upload and on-device text recognition. Applicants correct recognized fields and provide missing details before the biometric challenge. Dossier submission still requires server approval.

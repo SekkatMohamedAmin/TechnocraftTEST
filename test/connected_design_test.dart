@@ -40,6 +40,7 @@ class FakeBank extends BankBackend {
   final StepUpStatus stepUp;
   bool enrolled;
 
+  bool failNextUpload = false;
   int signInCalls = 0, challengeCalls = 0, verifyCalls = 0;
   bool signedIn = false;
   final uploads = <_Upload>[];
@@ -93,6 +94,10 @@ class FakeBank extends BankBackend {
     required Uint8List bytes,
     required String contentType,
   }) async {
+    if (failNextUpload) {
+      failNextUpload = false;
+      throw StateError('Simulated interrupted upload');
+    }
     uploads.add(_Upload(side, type, bytes, contentType));
     final done = side == DocumentSide.back || type == DocumentType.passport;
     return KycSession(
@@ -259,7 +264,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> reachChallenge(WidgetTester tester) async {
+  Future<void> reachDocument(WidgetTester tester) async {
     await tester.tap(find.textContaining('Commencer'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Passer'));
@@ -286,6 +291,10 @@ void main() {
     );
     await tester.pump();
     await tapText(tester, 'Vérifier le code');
+  }
+
+  Future<void> reachChallenge(WidgetTester tester) async {
+    await reachDocument(tester);
     await tapText(tester, 'Capturer le recto');
     expect(
       find.bySemanticsLabel('Recto de la carte d’identité capturé'),
@@ -310,6 +319,36 @@ void main() {
       findsWidgets,
     );
   }
+
+  testWidgets(
+    'failed upload keeps its preview and passport review starts clean',
+    (tester) async {
+      final bank = FakeBank()..failNextUpload = true;
+      await start(tester, bank);
+      await reachDocument(tester);
+      await tapText(tester, 'Capturer le recto');
+      expect(
+        find.bySemanticsLabel('Recto de la carte d’identité capturé'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Réessayer l’envoi');
+      expect(bank.uploads.single.bytes, same(_jpeg));
+      await tapText(tester, 'Capturer le verso');
+      await tapText(tester, 'Vérifier mes informations');
+      expect(find.text('12 rue du Test'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Passeport');
+      await tapText(tester, 'Capturer la page identité');
+      await tapText(tester, 'Vérifier mes informations');
+      expect(find.text('12 rue du Test'), findsNothing);
+      expect(find.text('Lina'), findsOneWidget);
+      expect(bank.uploads.last.type, DocumentType.passport);
+      await tapText(tester, 'Confirmer et continuer');
+      expect(find.text('Ce champ est obligatoire.'), findsWidgets);
+      expect(bank.challengeCalls, 0);
+    },
+  );
 
   testWidgets('sign-in is a labelled development login, not PIN or Face ID', (
     tester,

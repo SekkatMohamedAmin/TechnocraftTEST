@@ -1519,11 +1519,10 @@ class _AccountOpeningState extends State<AccountOpening> {
           : captures == 0
           ? 'Recto du document'
           : 'Verso du document';
-      final photo =
-          pendingSide ??
-          (live == null
-              ? await open<Uint8List>(context, _PhotoCapture(title: title))
-              : await live.takePhoto(context, title));
+      var photo = pendingSide;
+      photo ??= await (live == null
+          ? open<Uint8List>(context, _PhotoCapture(title: title))
+          : live.takePhoto(context, title));
       if (!mounted || photo == null) return;
       if (mounted) {
         setState(() {

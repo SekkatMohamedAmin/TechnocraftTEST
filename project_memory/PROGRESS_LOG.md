@@ -1,5 +1,9 @@
 # Progress Log
 
+## 2026-11-28 — Document crop and address review (`origin/front`)
+- Integrated still-image cropping and native text readers with account opening, including adjustable 4-corner handles (`CardCropFrame`) and full-resolution crop before upload/OCR (`cb6daec`).
+- Mobile teammate verification on `origin/front`: focused Flutter tests (`card_scan_test.dart`, `connected_design_test.dart` subsets), Android release and unsigned iOS release builds succeeded; physical-phone capture remains unverified.
+
 ## 2026-11-28 — Live document and face framing guides (`origin/front`)
 - Added live image-stream document edge detection and stabilized corner overlays for ID recto/verso and passport scans; added on-device ML Kit face detection that moves the selfie oval around the detected face. Empty detections show a searching state; detector errors are explicitly surfaced. Captures remain manual and still use the camera's full-resolution still photo.
 - Added Android YUV420 → NV21 frame conversion for ML Kit and platform-specific camera rotation/preview mapping. Added the iOS face-detector resource bundle, SPM resolution pins, and required linker flags.
