@@ -154,7 +154,7 @@ The backend emits two JSON error shapes depending on the layer:
   - `401 Unauthorized` — missing/invalid/expired JWT.
   - `403 Forbidden` — authenticated user is not `owner_user_id` (logs `UNAUTHORIZED_ACCESS_ATTEMPT`).
   - `404 Not Found` — `SESSION_NOT_FOUND`.
-- **Business Rules**: If the session is past `expires_at`, `GET` transitions its persisted state to `"EXPIRED"` with `permitted_next_actions: []` and still returns `200 OK` (subsequent mutating calls return `410 SESSION_EXPIRED`).
+- **Business Rules**: If the session is past `expires_at`, `GET` transitions its persisted state to `"EXPIRED"` with `permitted_next_actions: []` and still returns `200 OK` (subsequent mutating calls return `410 SESSION_EXPIRED`). Exceptions (review H1): `SUBMITTED` sessions never expire, and `MANUAL_REVIEW` sessions ignore `expires_at` and expire only `BEA_MANUAL_REVIEW_RETENTION_DAYS` (default 7) after their last update. A reviewer APPROVE resets `expires_at` to now + the onboarding TTL so the applicant can submit the dossier; a REJECT deletes the session's remaining media and enrollment template.
 
 ---
 
@@ -374,7 +374,7 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 | `BIOMETRIC_APPROVED` | `submit_dossier` | **Only with `BEA_LIVENESS_POLICY=active_challenge`** | Challenge PASS + identity PASS + quality PASS |
 | `BIOMETRIC_REJECTED` | `[]` | Yes (challenge path) | Challenge FAIL, or identity mismatch under `active_challenge` |
 | `SUBMITTED` | `[]` | Only with `active_challenge` policy | Requires `BIOMETRIC_APPROVED` |
-| `EXPIRED` | `[]` | Yes | Triggered when `expires_at <= now` |
+| `EXPIRED` | `[]` | Yes | Triggered when `expires_at <= now` (not for `SUBMITTED`; `MANUAL_REVIEW` after the review retention period) |
 
 ### 3.2 Fixture-Based Development Workflow & Limitations
 - Fixture references (`front_fixture_ref`, `back_fixture_ref`, `selfie_with_id_ref`) are **logical IDs** resolved by `FixtureRegistry` against `data/synthetic/` (`person_a_1`, `person_a_2`, `person_b_1`).

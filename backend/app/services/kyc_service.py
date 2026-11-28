@@ -114,6 +114,24 @@ def _purge_document_media(session: KYCSession, cfg: Settings) -> None:
     session.document_media = {**media, "sides": {}, "media_purged_at": _utcnow().isoformat()}
 
 
+def purge_session_biometrics(session: KYCSession, cfg: Settings = default_settings) -> None:
+    """Delete a session's liveness/document media and its enrollment template (caller commits)."""
+    _purge_liveness_media(session, cfg)
+    _purge_document_media(session, cfg)
+    session.enrollment_embedding = None
+
+
+def _is_expired(session: KYCSession, cfg: Settings) -> bool:
+    """Onboarding TTL, except for states that wait on a human or are already final (review H1)."""
+    now = _utcnow()
+    if session.state == KYCState.SUBMITTED.value:
+        return False
+    if session.state == KYCState.MANUAL_REVIEW.value:
+        held_since = _ensure_utc(session.updated_at)
+        return held_since + timedelta(days=cfg.manual_review_retention_days) <= now
+    return _ensure_utc(session.expires_at) <= now
+
+
 def _get_owned_session(
     db: Session,
     session_id: str,
@@ -141,12 +159,10 @@ def _get_owned_session(
             raise SessionExpiredError(session_id)
         return session
 
-    if _ensure_utc(session.expires_at) <= _utcnow():
+    if _is_expired(session, cfg):
         prev = session.state
         session.state = KYCState.EXPIRED.value
-        _purge_liveness_media(session, cfg)
-        _purge_document_media(session, cfg)
-        session.enrollment_embedding = None
+        purge_session_biometrics(session, cfg)
         record_audit_event(db, session.id, "SESSION_EXPIRED", from_state=prev, to_state=session.state)
         db.commit()
         db.refresh(session)

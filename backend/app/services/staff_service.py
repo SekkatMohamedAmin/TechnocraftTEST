@@ -288,6 +288,7 @@ def decide_kyc_session(
     staff_id: str,
     staff_role: str,
     payload: StaffDecisionRequest,
+    cfg: Settings = default_settings,
 ) -> StaffDecisionResponse:
     s = db.get(KYCSession, session_id)
     if s is None:
@@ -315,6 +316,15 @@ def decide_kyc_session(
     s.reviewed_at = now
     s.review_decision_note = payload.note.strip()
     s.updated_at = now
+    if payload.decision == "APPROVE":
+        # The applicant still has to submit the dossier: give them a fresh onboarding window,
+        # otherwise their next call would expire the session the reviewer just approved.
+        s.expires_at = now + timedelta(minutes=cfg.kyc_session_ttl_minutes)
+    else:
+        # Data minimisation: a rejected applicant's media and face template are not kept.
+        from app.services.kyc_service import purge_session_biometrics
+
+        purge_session_biometrics(s, cfg)
 
     record_audit_event(
         db,
