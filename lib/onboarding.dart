@@ -792,14 +792,9 @@ class _AccountLoginState extends State<AccountLogin> {
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.username],
                       onFieldSubmitted: (_) => _submit(),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'[a-zA-Z0-9]'),
-                        ),
-                      ],
                       decoration: const InputDecoration(
                         labelText: 'Identifiant client',
-                        hintText: 'Lettres et chiffres',
+                        hintText: 'Identifiant client',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                       validator: (value) {
@@ -809,9 +804,6 @@ class _AccountLoginState extends State<AccountLogin> {
                         }
                         if (identifier.length < 2 || identifier.length > 255) {
                           return 'L’identifiant doit contenir entre 2 et 255 caractères.';
-                        }
-                        if (!RegExp(r'^[a-zA-Z0-9]+$').hasMatch(identifier)) {
-                          return 'Utilisez uniquement des lettres et des chiffres.';
                         }
                         return null;
                       },

@@ -1,7 +1,6 @@
 // Match the Material API used by the stable Flutter target.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../app/bea_logo.dart';
 import '../../app/theme.dart';
@@ -212,13 +211,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   textCapitalization: TextCapitalization.none,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.username],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
-                  ],
                   onFieldSubmitted: (_) => _login(),
                   decoration: const InputDecoration(
                     labelText: 'Identifiant client',
-                    hintText: 'Lettres et chiffres',
+                    hintText: 'Identifiant client',
                     prefixIcon: Icon(Icons.person_outline),
                   ),
                   validator: (value) {
@@ -228,9 +224,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     }
                     if (identifier.length < 2 || identifier.length > 255) {
                       return 'L’identifiant doit contenir entre 2 et 255 caractères.';
-                    }
-                    if (!RegExp(r'^[a-zA-Z0-9]+$').hasMatch(identifier)) {
-                      return 'Utilisez uniquement des lettres et des chiffres.';
                     }
                     return null;
                   },
