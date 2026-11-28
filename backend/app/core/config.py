@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     otp_ttl_seconds: int = Field(default=300, ge=60, le=900)
     otp_max_attempts: int = Field(default=3, ge=1, le=10)
 
+    # Staff-visible biometric evidence (DEC-026): ID images and video frames kept encrypted (Fernet) for review.
+    # Required outside development/demo; in development a key is persisted next to the private media.
+    evidence_encryption_key: str = ""
+    evidence_retention_days: int = Field(default=30, ge=1, le=365)
+
     model_config = SettingsConfigDict(
         env_prefix="BEA_",
         env_file=".env",
@@ -107,6 +112,20 @@ class Settings(BaseSettings):
     def dev_channels_enabled(self) -> bool:
         """Simulated delivery channels (e.g. returning a transaction OTP in the response) are dev/demo only."""
         return self.app_env.strip().lower() in ("development", "demo")
+
+    def resolve_evidence_key(self) -> bytes:
+        """Return the Fernet key for staff evidence: configured value, or a persisted dev-only key file."""
+        if self.evidence_encryption_key:
+            return self.evidence_encryption_key.encode("ascii")
+        if not self.dev_channels_enabled:
+            raise RuntimeError("BEA_EVIDENCE_ENCRYPTION_KEY must be configured outside development/demo.")
+        from cryptography.fernet import Fernet
+
+        key_file = Path(self.biometric_storage_dir) / ".dev_evidence_key"
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        if not key_file.exists():
+            key_file.write_bytes(Fernet.generate_key())
+        return key_file.read_bytes().strip()
 
     def resolve_qr_signing_key(self) -> bytes:
         """Return the QR HMAC key: configured value, or a persisted dev-only key file."""

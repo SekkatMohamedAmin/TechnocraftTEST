@@ -183,6 +183,11 @@ def run_verification(
         if claimed != 1:
             db.rollback()
             raise BackendError("VERIFICATION_ALREADY_USED", "This payment verification has already been answered.", 409)
+        # DEC-026: one encrypted frame of the step-up video for staff transaction review (committed with the result).
+        from app.services.evidence_service import capture_video_frames
+
+        capture_video_frames(db, subject_type="payment_verification", subject_id=verification.id,
+                             kind="STEP_UP_FRAME", video_path=media.path, count=1, cfg=cfg)
         db.commit()  # release the write lock while CPU-bound inference runs
 
         try:

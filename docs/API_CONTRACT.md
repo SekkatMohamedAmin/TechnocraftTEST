@@ -716,3 +716,46 @@ face_match {status}, anti_spoofing {status}, otp_verified}`. Statuses only: raw 
 At account opening, `personal_information.mobile` is normalised to E.164 (`+213XXXXXXXXX`, mobiles starting 5/6/7) and
 stored as `users.phone_number` (unique: `409 PHONE_ALREADY_REGISTERED`; invalid: `422 INVALID_PHONE_NUMBER`);
 `first_name` + `last_name` become `full_name`, shown to others only as `"Prénom N."`.
+
+---
+
+## 13. Staff Portal — Dashboard, Accounts, Transactions, Evidence Images (DEC-026)
+
+All routes need a staff bearer token (`POST /api/v1/staff/login`). ABAC permissions (ADMIN has all; defaults in
+`ROLE_DEFAULT_PERMISSIONS`): SUPERVISOR `evidence:read` + `accounts:read` + `transactions:read`; REVIEWER
+`evidence:read` + `accounts:read`; AUDITOR `accounts:read` + `transactions:read`. Missing permission → `403`.
+
+- `GET /api/v1/staff/dashboard?days=14` (`kyc:read`, 1–90 days) → `DashboardResponse`: `kyc` (started, approved, rejected,
+  `manual_review_backlog`, in_progress, expired, `approval_rate`, `started_per_day`, `decided_per_day`), `accounts` (total,
+  new_in_period, locked, enrolled, `new_per_day`), `transactions` (count, volume, average, by_type, rejected_attempts,
+  rejection_reasons, top_merchants, `volume_per_day`, `count_per_day`; **only with `transactions:read`**, else `null`),
+  `evidence_images` (only with `evidence:read`), `demo_rows` (rows created by the dev demo seed). Series are one point per day.
+- `GET /api/v1/staff/accounts?q=&status=&limit=50&offset=0` (`accounts:read`) → `{total, items: [AccountListItem]}`; `q`
+  matches name, customer number, email, phone or user id. Items: `user_id`, `customer_number`, `full_name`, `phone_masked`,
+  `email`, `status`, `created_at`, `balance`, `kyc_state`, `enrolled`, `failed_biometric_logins`, `is_demo`.
+- `GET /api/v1/staff/accounts/{user_id}` (`accounts:read`) → `AccountDetail`: `account`, full `phone_number`, `wallet_status`,
+  `template_enrolled_at`, `sessions` (KYC dossiers), `transactions` (25 latest, with `transactions:read`), `evidence`
+  (images of the account's dossiers and step-ups, with `evidence:read`).
+- `GET /api/v1/staff/transactions?q=&type=QR_PAYMENT|TRANSFER&min_amount=&max_amount=&since=&limit=&offset=`
+  (`transactions:read`) → `{total, volume, items: [StaffTransactionItem]}`; `q` matches reference (`BEA-XXXXXXXX`), id,
+  payer/payee name, phone, customer number or note. Items include factors, liveness / face-match status, risk flags, `is_demo`.
+- `GET /api/v1/staff/transactions/attempts?status=REJECTED|CANCELLED|EXPIRED|PENDING` (`transactions:read`) → intents that did
+  not complete, with `failure_reason`, risk flags and required factors.
+- `GET /api/v1/staff/transactions/{transaction_id}` (`transactions:read`) → `StaffTransactionDetail`: ledger lines (debit and
+  credit with balance after), intent factors, OTP, step-up `verification_status` / `reason` / `verified_at`, `checks`
+  (liveness, face_match, anti_spoofing statuses; `score` only with `ai_scores:read`), `evidence` (with `evidence:read`).
+- `GET /api/v1/staff/evidence?subject_id=kyc_sess_…|pver_…` (`evidence:read`) → `{items: [EvidenceItem], retention_days}`.
+  Kinds: `ID_FRONT`, `ID_BACK` (document uploads), `LIVE_FRAME` (3 frames of the KYC head-turn video), `STEP_UP_FRAME`
+  (1 frame of each payment step-up video).
+- `GET /api/v1/staff/evidence/{evidence_id}` (`evidence:read`) → decrypted `image/jpeg`, `Cache-Control: no-store, private`;
+  every view writes an `EVIDENCE_VIEWED` audit event. Expired or missing → `404 EVIDENCE_NOT_FOUND`.
+
+**Evidence retention**: raw uploads (ID images, videos) are still deleted after the AI decision. Just before deletion, a
+re-encoded JPEG copy (EXIF dropped, max 1600 px for documents, 720 px for frames) is Fernet-encrypted with
+`BEA_EVIDENCE_ENCRYPTION_KEY` (required outside development/demo) and kept for `BEA_EVIDENCE_RETENTION_DAYS` (default 30);
+expired evidence is swept when staff read evidence and by `python -m app.cli.demo_data sweep-evidence`.
+
+**Demo data** (development/demo only): `python -m app.cli.demo_data seed|purge` creates/removes synthetic customers
+(`BEA-DEMO-…`), dossiers (`applicant_ref = DEMO_SEED`), merchants (`mrc_demo_…`) and double-entry transactions
+(`security.seeded = true`, check statuses `DEMO`). No images, templates or AI scores are generated.
+

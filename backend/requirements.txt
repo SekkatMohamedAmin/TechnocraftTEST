@@ -10,3 +10,4 @@ PyJWT>=2.9,<3.0
 numpy>=1.26,<2.3
 opencv-python>=4.10,<4.12
 psutil>=6.0,<7.0
+cryptography>=43,<47  # Fernet encryption of staff-visible biometric evidence (DEC-026)

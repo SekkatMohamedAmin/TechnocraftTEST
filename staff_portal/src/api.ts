@@ -132,6 +132,32 @@ export interface KycQueueQuery {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
+/** Error thrown by `request` for non-2xx responses; `status` lets views handle 401/403/404 explicitly. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+
+  constructor(status: number, message: string, code: string | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function errorFromResponse(res: Response): Promise<ApiError> {
+  let message = `HTTP ${res.status}`;
+  let code: string | null = null;
+  try {
+    const data = await res.json();
+    message = data?.error?.message || (typeof data?.detail === "string" ? data.detail : null) || message;
+    code = typeof data?.error?.code === "string" ? data.error.code : null;
+  } catch {
+    // ignore non-JSON error body
+  }
+  return new ApiError(res.status, message, code);
+}
+
 async function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type") && init?.body) {
@@ -142,14 +168,7 @@ async function request<T>(path: string, token?: string, init?: RequestInit): Pro
   }
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const data = await res.json();
-      message = data?.error?.message || data?.detail || message;
-    } catch {
-      // ignore non-JSON error body
-    }
-    throw new Error(message);
+    throw await errorFromResponse(res);
   }
   return (await res.json()) as T;
 }
@@ -314,4 +333,302 @@ export function subscribeTelemetryStream(
 
   void connect();
   return () => controller.abort();
+}
+
+// ---------------------------------------------------------------------------
+// Staff portal insights (DEC-026, API_CONTRACT.md section 13). Mirrors backend/app/schemas/staff_insights.py.
+// Money amounts are decimal strings; datetimes are ISO-8601 strings; `day` is an ISO date (YYYY-MM-DD).
+// ---------------------------------------------------------------------------
+
+export interface SeriesPoint {
+  day: string;
+  value: number;
+}
+
+export interface CountByKey {
+  key: string;
+  count: number;
+  amount?: string | null;
+}
+
+export interface DashboardKyc {
+  started: number;
+  approved: number;
+  rejected: number;
+  manual_review_backlog: number;
+  in_progress: number;
+  expired: number;
+  approval_rate: number | null;
+  started_per_day: SeriesPoint[];
+  decided_per_day: SeriesPoint[];
+}
+
+export interface DashboardAccounts {
+  total: number;
+  new_in_period: number;
+  locked: number;
+  enrolled: number;
+  new_per_day: SeriesPoint[];
+}
+
+export interface DashboardTransactions {
+  count: number;
+  volume: string;
+  average: string | null;
+  by_type: CountByKey[];
+  rejected_attempts: number;
+  rejection_reasons: CountByKey[];
+  top_merchants: CountByKey[];
+  volume_per_day: SeriesPoint[];
+  count_per_day: SeriesPoint[];
+}
+
+export interface DashboardResponse {
+  period_days: number;
+  generated_at: string;
+  currency: string;
+  kyc: DashboardKyc;
+  accounts: DashboardAccounts;
+  transactions?: DashboardTransactions | null; // needs transactions:read
+  evidence_images?: number | null; // needs evidence:read
+  demo_rows: number;
+}
+
+export interface AccountListItem {
+  user_id: string;
+  customer_number: string;
+  full_name: string | null;
+  phone_masked: string | null;
+  email: string | null;
+  status: string;
+  created_at: string;
+  balance: string | null;
+  kyc_state: string | null;
+  enrolled: boolean;
+  failed_biometric_logins: number;
+  is_demo: boolean;
+}
+
+export interface AccountListResponse {
+  total: number;
+  items: AccountListItem[];
+}
+
+export type EvidenceKind = "ID_FRONT" | "ID_BACK" | "LIVE_FRAME" | "STEP_UP_FRAME";
+
+export interface EvidenceItem {
+  evidence_id: string;
+  subject_type: string;
+  subject_id: string;
+  kind: EvidenceKind | string;
+  index: number;
+  width: number;
+  height: number;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface AccountSession {
+  session_id: string;
+  state: string;
+  document_type: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffTransactionItem {
+  transaction_id: string;
+  reference: string;
+  type: string;
+  created_at: string;
+  amount: string;
+  currency: string;
+  payer_user_id: string;
+  payer_name: string;
+  payer_customer_number: string | null;
+  payee_kind: string;
+  payee_id: string;
+  payee_name: string;
+  note: string | null;
+  factors: string[];
+  liveness_status: string | null;
+  face_match_status: string | null;
+  risk_flags: string[];
+  is_demo: boolean;
+}
+
+export interface AccountDetail {
+  account: AccountListItem;
+  phone_number: string | null;
+  wallet_status: string | null;
+  template_enrolled_at: string | null;
+  sessions: AccountSession[];
+  transactions?: StaffTransactionItem[] | null; // needs transactions:read
+  evidence?: EvidenceItem[] | null; // needs evidence:read
+}
+
+export interface StaffTransactionListResponse {
+  total: number;
+  volume: string;
+  items: StaffTransactionItem[];
+}
+
+export interface LedgerLine {
+  wallet_id: string;
+  owner_id: string;
+  direction: string;
+  amount: string;
+  balance_after: string;
+}
+
+export interface StepUpCheck {
+  status: string;
+  method?: string | null;
+  score?: number | null; // only with ai_scores:read
+}
+
+export interface StaffTransactionDetail {
+  transaction: StaffTransactionItem;
+  intent_id: string;
+  intent_created_at: string | null;
+  required_factors: string[];
+  otp_verified: boolean;
+  verification_id: string;
+  verification_status: string | null;
+  verification_reason: string | null;
+  verified_at: string | null;
+  checks: Record<string, StepUpCheck>;
+  ledger: LedgerLine[];
+  evidence?: EvidenceItem[] | null;
+}
+
+export type AttemptStatus = "REJECTED" | "CANCELLED" | "EXPIRED" | "PENDING";
+
+export interface AttemptItem {
+  intent_id: string;
+  type: string;
+  status: AttemptStatus | string;
+  failure_reason: string | null;
+  amount: string;
+  currency: string;
+  owner_user_id: string;
+  owner_name: string;
+  counterparty_kind: string;
+  counterparty_name: string;
+  risk_flags: string[];
+  required_factors: string[];
+  created_at: string;
+}
+
+export interface AttemptListResponse {
+  total: number;
+  items: AttemptItem[];
+}
+
+export interface EvidenceListResponse {
+  items: EvidenceItem[];
+  retention_days: number;
+}
+
+export interface AccountQuery {
+  q?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface TransactionQuery {
+  q?: string;
+  type?: string;
+  min_amount?: string;
+  max_amount?: string;
+  /** ISO-8601 datetime. */
+  since?: string;
+  limit?: number;
+  offset?: number;
+}
+
+function setIf(params: URLSearchParams, key: string, value: string | number | undefined | null): void {
+  if (value === undefined || value === null) return;
+  const v = String(value).trim();
+  if (v && v !== "ALL") params.set(key, v);
+}
+
+export function fetchDashboard(token: string, days: number, signal?: AbortSignal): Promise<DashboardResponse> {
+  return request<DashboardResponse>(`/api/v1/staff/dashboard?days=${encodeURIComponent(String(days))}`, token, {
+    signal,
+  });
+}
+
+export function fetchAccounts(token: string, query: AccountQuery, signal?: AbortSignal): Promise<AccountListResponse> {
+  const params = new URLSearchParams();
+  setIf(params, "q", query.q);
+  setIf(params, "status", query.status);
+  setIf(params, "limit", query.limit ?? 50);
+  setIf(params, "offset", query.offset ?? 0);
+  return request<AccountListResponse>(`/api/v1/staff/accounts?${params.toString()}`, token, { signal });
+}
+
+export function fetchAccountDetail(token: string, userId: string, signal?: AbortSignal): Promise<AccountDetail> {
+  return request<AccountDetail>(`/api/v1/staff/accounts/${encodeURIComponent(userId)}`, token, { signal });
+}
+
+export function fetchTransactions(
+  token: string,
+  query: TransactionQuery,
+  signal?: AbortSignal,
+): Promise<StaffTransactionListResponse> {
+  const params = new URLSearchParams();
+  setIf(params, "q", query.q);
+  setIf(params, "type", query.type);
+  setIf(params, "min_amount", query.min_amount);
+  setIf(params, "max_amount", query.max_amount);
+  setIf(params, "since", query.since);
+  setIf(params, "limit", query.limit ?? 50);
+  setIf(params, "offset", query.offset ?? 0);
+  return request<StaffTransactionListResponse>(`/api/v1/staff/transactions?${params.toString()}`, token, { signal });
+}
+
+export function fetchTransactionAttempts(
+  token: string,
+  opts: { status?: string; limit?: number; offset?: number },
+  signal?: AbortSignal,
+): Promise<AttemptListResponse> {
+  const params = new URLSearchParams();
+  setIf(params, "status", opts.status);
+  setIf(params, "limit", opts.limit ?? 50);
+  setIf(params, "offset", opts.offset ?? 0);
+  return request<AttemptListResponse>(`/api/v1/staff/transactions/attempts?${params.toString()}`, token, { signal });
+}
+
+export function fetchTransactionDetail(
+  token: string,
+  transactionId: string,
+  signal?: AbortSignal,
+): Promise<StaffTransactionDetail> {
+  return request<StaffTransactionDetail>(`/api/v1/staff/transactions/${encodeURIComponent(transactionId)}`, token, {
+    signal,
+  });
+}
+
+export function fetchEvidenceList(token: string, subjectId: string, signal?: AbortSignal): Promise<EvidenceListResponse> {
+  return request<EvidenceListResponse>(`/api/v1/staff/evidence?subject_id=${encodeURIComponent(subjectId)}`, token, {
+    signal,
+  });
+}
+
+/**
+ * Fetches one decrypted evidence image with the bearer header (an <img src> cannot carry it).
+ * Every successful call is recorded server-side as an EVIDENCE_VIEWED audit event.
+ */
+export async function fetchEvidenceImage(token: string, evidenceId: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/api/v1/staff/evidence/${encodeURIComponent(evidenceId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+    signal,
+  });
+  if (!res.ok) {
+    throw await errorFromResponse(res);
+  }
+  return res.blob();
 }

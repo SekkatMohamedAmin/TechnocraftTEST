@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from ai.liveness.active_challenge import generate_challenge
 from ai.ocr.tesseract_mrz import extract_mrz_from_image
@@ -100,7 +100,9 @@ def _purge_liveness_media(session: KYCSession, cfg: Settings) -> None:
     ch = session.liveness_challenge
     if not isinstance(ch, dict) or not ch.get("storage_key"):
         return
-    delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"])))
+    video = resolve_storage_key(cfg.biometric_storage_dir, str(ch["storage_key"]))
+    _capture_live_frames(session, video, cfg)
+    delete_media(video)
     session.liveness_challenge = {**ch, "storage_key": None, "media_purged_at": _utcnow().isoformat()}
 
 
@@ -109,10 +111,32 @@ def _purge_document_media(session: KYCSession, cfg: Settings) -> None:
     media = session.document_media
     if not isinstance(media, dict) or not media.get("sides"):
         return
+    db = object_session(session)
+    if db is not None:
+        # DEC-026: keep an encrypted, reduced copy for staff review before the uploads are deleted.
+        from app.services.evidence_service import capture_document_images
+
+        sides = {
+            side: resolve_storage_key(cfg.biometric_storage_dir, str(key))
+            for side, key in dict(media.get("sides") or {}).items()
+            if key
+        }
+        capture_document_images(db, session.id, sides, cfg)
     for key in dict(media.get("sides") or {}).values():
         if key:
             delete_media(resolve_storage_key(cfg.biometric_storage_dir, str(key)))
     session.document_media = {**media, "sides": {}, "media_purged_at": _utcnow().isoformat()}
+
+
+def _capture_live_frames(session: KYCSession, video_path, cfg: Settings) -> None:
+    """DEC-026: keep a few encrypted frames of the liveness video for staff review before deleting it."""
+    db = object_session(session)
+    if db is None:
+        return
+    from app.services.evidence_service import LIVE_FRAMES, capture_video_frames
+
+    capture_video_frames(db, subject_type="kyc_session", subject_id=session.id, kind="LIVE_FRAME",
+                         video_path=video_path, count=LIVE_FRAMES, cfg=cfg)
 
 
 def purge_session_biometrics(session: KYCSession, cfg: Settings = default_settings) -> None:
@@ -550,6 +574,7 @@ def _run_active_challenge_verification(
             **kwargs,
         )
     finally:
+        _capture_live_frames(session, video_path, cfg)
         delete_media(video_path)
         session.liveness_challenge = {
             **ch,
