@@ -54,59 +54,100 @@ class _BeaStartupState extends State<BeaStartup> {
 class _BeaLoadingScreen extends StatelessWidget {
   const _BeaLoadingScreen({super.key});
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xfff7fafc),
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -.45),
-          radius: 1.15,
-          colors: [Color(0xffeaf5fb), Color(0xfff7fafc), Colors.white],
-          stops: [0, .55, 1],
-        ),
-      ),
-      child: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 1700),
-                curve: Curves.easeInOutCubic,
-                child: const BeaLogo(size: 124),
-                builder: (context, progress, logo) => Opacity(
-                  opacity: progress,
-                  child: Transform.scale(
-                    scale: .92 + .08 * Curves.easeOutCubic.transform(progress),
-                    child: logo,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'BANQUE EXTÉRIEURE D’ALGÉRIE',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 11,
-                  letterSpacing: 1.3,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 46),
-              const _SlowStartupIndicator(),
-              const SizedBox(height: 14),
-              const Text(
-                'Préparation de votre espace sécurisé…',
-                style: TextStyle(color: muted, fontSize: 13),
-              ),
+  Widget _background(Alignment center, Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: center,
+            radius: 1.15,
+            colors: const [
+              Color(0xffdff5fa),
+              Color(0xffedf6fb),
+              Color(0xfff7fafc),
+              Colors.white,
             ],
+            stops: const [0, .28, .68, 1],
           ),
         ),
       ),
-    ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(.95, .85),
+            radius: .8,
+            colors: [Color(0x1c00a9ce), Color(0x0000a9ce)],
+          ),
+        ),
+      ),
+      child,
+    ],
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final content = SafeArea(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 1700),
+              curve: Curves.easeInOutCubic,
+              child: const BeaLogo(size: 124),
+              builder: (context, progress, logo) => Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: .92 + .08 * Curves.easeOutCubic.transform(progress),
+                  child: logo,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'BANQUE EXTÉRIEURE D’ALGÉRIE',
+              style: TextStyle(
+                color: navy,
+                fontSize: 11,
+                letterSpacing: 1.3,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 46),
+            const _SlowStartupIndicator(),
+            const SizedBox(height: 14),
+            const Text(
+              'Préparation de votre espace sécurisé…',
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Scaffold(
+        backgroundColor: const Color(0xfff7fafc),
+        body: _background(const Alignment(0, -.45), content),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xfff7fafc),
+      body: MirrorAnimationBuilder<Alignment>(
+        tween: AlignmentTween(
+          begin: const Alignment(0, -.45),
+          end: const Alignment(.14, -.24),
+        ),
+        duration: const Duration(seconds: 7),
+        curve: Curves.easeInOutSine,
+        builder: (context, center, child) => _background(center, child!),
+        child: content,
+      ),
+    );
+  }
 }
 
 class _SlowStartupIndicator extends StatefulWidget {
@@ -154,6 +195,15 @@ class Intro extends StatefulWidget {
 
 class _IntroState extends State<Intro> {
   int step = 0;
+
+  void _openLogin() {
+    final onLogin = widget.onLogin;
+    if (onLogin != null) {
+      onLogin();
+      return;
+    }
+    open(context, const AccountLogin());
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -221,7 +271,7 @@ class _IntroState extends State<Intro> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BeaLogo(size: 64),
+                    const BeaLogo(size: 64, heroTag: beaBrandHeroTag),
                     const SizedBox(height: 12),
                     Reveal(
                       delay: const Duration(milliseconds: 55),
@@ -330,9 +380,7 @@ class _IntroState extends State<Intro> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onPressed:
-                                  widget.onLogin ??
-                                  () => open(context, const SignIn()),
+                              onPressed: _openLogin,
                               child: const Text('J’ai déjà un compte'),
                             ),
                           ),
@@ -393,7 +441,7 @@ class _IntroState extends State<Intro> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           BackButton(onPressed: () => setState(() => step--)),
-                          const BeaLogo(size: 36),
+                          const BeaLogo(size: 36, heroTag: beaBrandHeroTag),
                           TextButton(
                             onPressed:
                                 widget.onStart ??
@@ -649,6 +697,172 @@ class _ConstrainedCopy extends StatelessWidget {
   );
 }
 
+class AccountLogin extends StatefulWidget {
+  const AccountLogin({super.key});
+
+  @override
+  State<AccountLogin> createState() => _AccountLoginState();
+}
+
+class _AccountLoginState extends State<AccountLogin> {
+  final _formKey = GlobalKey<FormState>();
+  final _identifier = TextEditingController();
+  bool _working = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_working || !_formKey.currentState!.validate()) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final live = _Live.read(context);
+    if (live == null) {
+      setState(() => _error = 'La connexion biométrique nécessite le serveur.');
+      return;
+    }
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final challenge = await live.bank.createLoginChallenge(
+        _identifier.text.trim(),
+      );
+      if (!mounted) return;
+      final video = await live.recordChallenge(
+        context,
+        challenge,
+        'Connexion sécurisée',
+      );
+      if (video == null || !mounted) return;
+      await live.bank.uploadLoginVideo(challenge.id, video);
+      await live.bank.verifyLogin(challenge.id);
+      live.sessionExpired = false;
+      unawaited(live.refresh());
+      if (mounted) enterBank(context);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Connexion impossible. Réessayez.');
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: const [beaHeaderLogo]),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const IconArrival(
+                      child: Icon(
+                        Icons.lock_person_outlined,
+                        color: navy,
+                        size: 42,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    heading('Connectez-vous', size: 28),
+                    const SizedBox(height: 9),
+                    caption(
+                      'Saisissez votre identifiant client pour démarrer la vérification biométrique.',
+                    ),
+                    const SizedBox(height: 26),
+                    TextFormField(
+                      controller: _identifier,
+                      enabled: !_working,
+                      keyboardType: TextInputType.text,
+                      textCapitalization: TextCapitalization.none,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.username],
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: const InputDecoration(
+                        labelText: 'Identifiant client',
+                        hintText: 'Identifiant client',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      validator: (value) {
+                        final identifier = value?.trim() ?? '';
+                        if (identifier.isEmpty) {
+                          return 'Saisissez votre identifiant.';
+                        }
+                        if (identifier.length < 2 || identifier.length > 255) {
+                          return 'L’identifiant doit contenir entre 2 et 255 caractères.';
+                        }
+                        return null;
+                      },
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xffa73539)),
+                          )
+                          .animate(key: ValueKey(_error))
+                          .shakeX(
+                            duration: const Duration(milliseconds: 360),
+                            hz: 3,
+                            amount: 4,
+                          ),
+                    ],
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _working ? null : _submit,
+                      icon: _working
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.arrow_forward),
+                      label: Text(
+                        _working
+                            ? 'Vérification…'
+                            : 'Continuer avec mon visage',
+                      ),
+                    ),
+                    if (_Live.read(context) == null) ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                        'La connexion biométrique est disponible lorsque le serveur bancaire est connecté.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class SignIn extends StatefulWidget {
   const SignIn({super.key});
   @override
@@ -820,7 +1034,10 @@ class _SignInState extends State<SignIn> {
     try {
       final live = _Live.of(context);
       if (live != null) {
-        await live.bank.signIn();
+        if (!await live.bank.hasSession()) {
+          if (mounted) await open<void>(context, const AccountLogin());
+          return;
+        }
         live.sessionExpired = false;
         unawaited(live.refresh());
       }
@@ -873,7 +1090,13 @@ class _SignInState extends State<SignIn> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
-                Text(_error!, textAlign: TextAlign.center),
+                Text(_error!, textAlign: TextAlign.center)
+                    .animate(key: ValueKey(_error))
+                    .shakeX(
+                      duration: const Duration(milliseconds: 360),
+                      hz: 3,
+                      amount: 4,
+                    ),
               ],
             ],
           ),
@@ -1052,11 +1275,20 @@ class _SignInState extends State<SignIn> {
                     if (_error != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Color(0xffa73539)),
-                        ),
+                        child:
+                            Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xffa73539),
+                                  ),
+                                )
+                                .animate(key: ValueKey(_error))
+                                .shakeX(
+                                  duration: const Duration(milliseconds: 360),
+                                  hz: 3,
+                                  amount: 4,
+                                ),
                       ),
                     if (_Live.of(context) != null) ...[
                       const Padding(
@@ -1110,6 +1342,9 @@ class _AccountOpeningState extends State<AccountOpening> {
   late int step = widget.initialStep;
   int captures = 0;
   bool passport = false;
+  Uint8List? frontPhoto;
+  Uint8List? backPhoto;
+  Uint8List? passportPhoto;
   bool terms = false;
   bool savings = false;
   String wilaya = 'Alger';
@@ -1117,6 +1352,8 @@ class _AccountOpeningState extends State<AccountOpening> {
   /// Connected mode: form values sent as `personal_information` on submit.
   final details = <String, String>{};
   KycSession? kyc;
+  bool readingCard = false;
+  Map<String, String>? scannedFields;
   bool uploading = false;
   String? uploadError;
   Uint8List? _lastCardPhoto;
@@ -1145,8 +1382,9 @@ class _AccountOpeningState extends State<AccountOpening> {
         ),
         const SizedBox(height: 8),
         TextFormField(
-          initialValue: example,
+          initialValue: details[label],
           decoration: InputDecoration(
+            hintText: example,
             prefixIcon: prefixIcon,
             prefixIconConstraints: const BoxConstraints(minHeight: 40),
             focusedBorder: OutlineInputBorder(
@@ -1179,6 +1417,32 @@ class _AccountOpeningState extends State<AccountOpening> {
     'wilaya': wilaya,
     'account_type': savings ? 'savings' : 'current',
   };
+
+  Uint8List? get pendingSide => passport
+      ? (captures == 0 ? passportPhoto : null)
+      : switch (captures) {
+          0 => frontPhoto,
+          1 => backPhoto,
+          _ => null,
+        };
+
+  void setCurrentPhoto(Uint8List? photo) {
+    if (passport) {
+      passportPhoto = photo;
+    } else if (captures == 0) {
+      frontPhoto = photo;
+    } else {
+      backPhoto = photo;
+    }
+  }
+
+  void clearDocumentPhotos() {
+    captures = 0;
+    scannedFields = null;
+    frontPhoto = null;
+    backPhoto = null;
+    passportPhoto = null;
+  }
 
   /// Connected mode: sends one ID photo (API §8.1). Returns `true` on success.
   Future<bool> upload(_Live live, Uint8List photo) async {
@@ -1231,10 +1495,13 @@ class _AccountOpeningState extends State<AccountOpening> {
           // An expired session cannot take the remaining side: restart.
           if (e.statusCode == 410) {
             kyc = null;
-            captures = 0;
+            clearDocumentPhotos();
           }
         });
       }
+      return false;
+    } catch (_) {
+      if (mounted) setState(() => uploadError = 'L’envoi a échoué. Réessayez.');
       return false;
     } finally {
       if (mounted) setState(() => uploading = false);
@@ -1242,6 +1509,7 @@ class _AccountOpeningState extends State<AccountOpening> {
   }
 
   Future<void> advance() async {
+    if (uploading || readingCard) return;
     if (step == 0 && !form.currentState!.validate()) return;
     if (step == 0) form.currentState!.save();
     final live = _Live.read(context);
@@ -1251,32 +1519,47 @@ class _AccountOpeningState extends State<AccountOpening> {
           : captures == 0
           ? 'Recto du document'
           : 'Verso du document';
-      final photo = live == null
-          ? await open<Uint8List>(context, _PhotoCapture(title: title))
-          : await live.takePhoto(context, title);
+      final photo =
+          pendingSide ??
+          (live == null
+              ? await open<Uint8List>(context, _PhotoCapture(title: title))
+              : await live.takePhoto(context, title));
       if (!mounted || photo == null) return;
-      if (mounted) setState(() => _lastCardPhoto = photo);
+      if (mounted) {
+        setState(() {
+          _lastCardPhoto = photo;
+          setCurrentPhoto(photo);
+        });
+      }
       if (live != null && !await upload(live, photo)) return;
       if (mounted) setState(() => captures++);
       return;
     }
     if (step == 2) {
-      if (live == null) {
-        open(context, const BiometricVerification());
-        return;
+      setState(() => readingCard = true);
+      try {
+        scannedFields ??= await readCardFields([
+          if (passport && passportPhoto != null) passportPhoto!,
+          if (!passport && frontPhoto != null) frontPhoto!,
+          if (!passport && backPhoto != null) backPhoto!,
+        ]);
+      } finally {
+        if (mounted) setState(() => readingCard = false);
       }
+      if (!mounted) return;
       final restart = await open<bool>(
         context,
-        BiometricVerification(
+        AddressVerificationScreen(
           kycSessionId: kyc?.id,
-          personalInformation: personalInformation,
+          personalInformation: {...personalInformation, ...scannedFields!},
+          readAnyFields: scannedFields!.isNotEmpty,
         ),
       );
       // A rejected or expired dossier cannot continue: start a new one.
       if (mounted && restart == true) {
         setState(() {
           kyc = null;
-          captures = 0;
+          clearDocumentPhotos();
         });
       }
       return;
@@ -1303,7 +1586,7 @@ class _AccountOpeningState extends State<AccountOpening> {
           if (step == 0) {
             Navigator.pop(context);
           } else {
-            setState(() => step--);
+            if (!uploading && !readingCard) setState(() => step--);
           }
         },
       ),
@@ -1315,7 +1598,7 @@ class _AccountOpeningState extends State<AccountOpening> {
           children: [
             Row(
               children: [
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 5; i++)
                   Expanded(
                     child: AnimatedContainer(
                       duration: motionDuration(context),
@@ -1333,7 +1616,7 @@ class _AccountOpeningState extends State<AccountOpening> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(child: caption('Étape ${step + 1} sur 4')),
+                Flexible(child: caption('Étape ${step + 1} sur 5')),
                 const SizedBox(width: 12),
                 Flexible(
                   child: caption(
@@ -1341,6 +1624,7 @@ class _AccountOpeningState extends State<AccountOpening> {
                       'Informations',
                       'SMS',
                       'Pièce d’identité',
+                      'Adresse',
                       'Biométrie',
                     ][step],
                   ),
@@ -1635,15 +1919,22 @@ class _AccountOpeningState extends State<AccountOpening> {
                     ],
                     if (step == 2)
                       DocumentCapture(
-                        captures: captures,
+                        captures: captures + (pendingSide == null ? 0 : 1),
+                        pendingUpload: pendingSide != null,
                         passport: passport,
-                        onSelect: (v) => setState(() {
-                          passport = v;
-                          captures = 0;
-                          // All sides of one dossier share a document type.
-                          kyc = null;
-                          uploadError = null;
-                        }),
+                        frontPhoto: frontPhoto,
+                        backPhoto: backPhoto,
+                        passportPhoto: passportPhoto,
+                        onSelect: (v) {
+                          if (v == passport || uploading || readingCard) return;
+                          setState(() {
+                            passport = v;
+                            clearDocumentPhotos();
+                            // All sides of one dossier share a document type.
+                            kyc = null;
+                            uploadError = null;
+                          });
+                        },
                       ),
                     if (step == 2 && _Live.of(context) != null) ...[
                       const SizedBox(height: 14),
@@ -1671,23 +1962,47 @@ class _AccountOpeningState extends State<AccountOpening> {
                             ),
                           ),
                         ),
+                      if (uploadError != null &&
+                          pendingSide != null &&
+                          !uploading)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            setCurrentPhoto(null);
+                            uploadError = null;
+                          }),
+                          child: const Text('Reprendre la photo'),
+                        ),
                     ],
                   ],
                 ),
               ),
             ),
             FilledButton(
-              onPressed: [terms, code.text == '123456', !uploading, true][step]
+              onPressed:
+                  [
+                    terms,
+                    code.text == '123456',
+                    !uploading && !readingCard,
+                    true,
+                  ][step]
                   ? advance
                   : null,
               child: Text(
                 [
                   'Recevoir le code',
                   'Vérifier le code',
-                  captures >= (passport ? 1 : 2)
-                      ? 'Continuer'
+                  readingCard
+                      ? 'Lecture du document…'
+                      : uploading
+                      ? 'Envoi en cours…'
+                      : pendingSide != null
+                      ? 'Réessayer l’envoi'
+                      : captures >= (passport ? 1 : 2)
+                      ? 'Vérifier mes informations'
                       : captures == 0
-                      ? 'Capturer le recto'
+                      ? (passport
+                            ? 'Capturer la page identité'
+                            : 'Capturer le recto')
                       : 'Capturer le verso',
                   'Continuer',
                 ][step],

@@ -1,5 +1,17 @@
 # Progress Log
 
+## 2026-11-28 — Live document and face framing guides (`origin/front`)
+- Added live image-stream document edge detection and stabilized corner overlays for ID recto/verso and passport scans; added on-device ML Kit face detection that moves the selfie oval around the detected face. Empty detections show a searching state; detector errors are explicitly surfaced. Captures remain manual and still use the camera's full-resolution still photo.
+- Added Android YUV420 → NV21 frame conversion for ML Kit and platform-specific camera rotation/preview mapping. Added the iOS face-detector resource bundle, SPM resolution pins, and required linker flags.
+- Mobile teammate verification on `origin/front`: `dart analyze lib` had no errors; `flutter build ios --release --no-codesign` and `flutter build apk --release` succeeded. Physical-device camera alignment/runtime detection remains unverified.
+
+## 2026-11-28 — Captured document photos in onboarding preview (`origin/front`)
+- Kept accepted recto, verso, and passport image bytes in the onboarding screen state and replaced sample preview images with those captures; side cards show thumbnails.
+- Switching document type and restarting an expired KYC session clear the captured previews. No API contract or image-retention behavior changed.
+
+## 2026-11-28 — Connect mobile app to deployed BEA server (`origin/front`)
+- Connected existing-account login to server challenge, video upload, and biometric verification routes, alongside the checked-in FastAPI Phase 2 routes.
+
 ## 2026-11-28 — Production Staff Operations Portal (`feature/staff-portal-prod`)
 - Added ABAC attributes (`role` in `ADMIN|SUPERVISOR|REVIEWER|AUDITOR`, `department`, `wilaya_scope`, `clearance_level`, `permissions`) via Alembic `0010_staff_abac` and `require_staff_permission()`.
 - Added staff agent provisioning & management (`GET/POST /api/v1/staff/agents`, `PATCH /api/v1/staff/agents/{staff_id}`), full search/filter/sort on `/kyc/queue`, `/audit/events`, and `/logins`, plus real-time onboarding & biometric login telemetry (`GET /api/v1/staff/telemetry/summary`, SSE `/api/v1/staff/telemetry/stream`).

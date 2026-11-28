@@ -117,6 +117,7 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
         await showModalBottomSheet<void>(
           context: context,
           showDragHandle: true,
+          sheetAnimationStyle: sheetMotion(context),
           builder: (_) => SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -167,7 +168,7 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
         style: TextStyle(color: Colors.white, fontSize: 16),
       ),
       actions: [
-        const BeaLogo(size: 36),
+        const BeaLogo(size: 36, heroTag: beaBrandHeroTag),
         ValueListenableBuilder(
           valueListenable: scanner,
           builder: (_, state, _) => IconButton(
@@ -490,6 +491,7 @@ class _DemoReviewState extends State<DemoReview> {
       );
       return;
     }
+    HapticFeedback.lightImpact();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => _DemoSuccess(item: item, merchant: merchant),
@@ -510,6 +512,7 @@ class _DemoReviewState extends State<DemoReview> {
     if (!mounted) return;
     setState(() => reading = false);
     if (item == null) return;
+    HapticFeedback.lightImpact();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => _DemoSuccess(item: item, merchant: merchant),
@@ -698,7 +701,7 @@ class _DemoSuccess extends StatelessWidget {
                 children: [
                   const Align(
                     alignment: Alignment.centerRight,
-                    child: BeaLogo(size: 36),
+                    child: BeaLogo(size: 36, heroTag: beaBrandHeroTag),
                   ),
                   Column(
                     children: [
@@ -884,12 +887,7 @@ Future<void> showReceipt(BuildContext context, Operation item) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-        ? AnimationStyle.noAnimation
-        : const AnimationStyle(
-            duration: Duration(milliseconds: 320),
-            reverseDuration: Duration(milliseconds: 220),
-          ),
+    sheetAnimationStyle: sheetMotion(context),
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),

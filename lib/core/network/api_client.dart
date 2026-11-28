@@ -22,6 +22,13 @@ class ApiClient {
   final http.Client _client;
   final Future<void> Function()? onUnauthorized;
 
+  bool _isUnauthenticatedEndpoint(String path) =>
+      path == '/api/v1/auth/dev-login' ||
+      path == '/api/v1/auth/onboarding-session' ||
+      path == '/api/v1/auth/login/challenge' ||
+      path == '/api/v1/auth/login/verify' ||
+      path.startsWith('/api/v1/auth/login/');
+
   Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
       _send('GET', path, query: query);
 
@@ -113,13 +120,9 @@ class ApiClient {
       }
       headers['Content-Type'] = contentType;
     }
-    final isPublicAuthPath =
-        path == '/api/v1/auth/dev-login' ||
-        path == '/api/v1/auth/onboarding-session' ||
-        path == '/api/v1/auth/login/challenge' ||
-        path == '/api/v1/auth/login/verify' ||
-        (path.startsWith('/api/v1/auth/login/') && path.endsWith('/video'));
-    if (!isPublicAuthPath && token != null && token.isNotEmpty) {
+    if (!_isUnauthenticatedEndpoint(path) &&
+        token != null &&
+        token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
 
@@ -132,22 +135,22 @@ class ApiClient {
       if (bytes != null) request.bodyBytes = bytes;
       final streamed = await _client.send(request).timeout(limit);
       final response = await http.Response.fromStream(streamed).timeout(limit);
-      if (response.statusCode == 401) {
+      final isAuthEndpoint = _isUnauthenticatedEndpoint(path);
+      final decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : _decodeBody(response.body);
+      if (response.statusCode == 401 && !isAuthEndpoint) {
         final (activeToken, _) = await _tokenStore.readSession();
         if (token != null && activeToken == token) {
           await _tokenStore.clear();
           await onUnauthorized?.call();
         }
-        throw _toException(401, {});
       }
-      final decoded = response.body.isEmpty
-          ? <String, dynamic>{}
-          : _decodeBody(response.body);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return decoded;
       }
-      throw _toException(response.statusCode, decoded);
+      throw _toException(response.statusCode, decoded, path: path);
     } on ApiException {
       rethrow;
     } on TimeoutException {
@@ -177,13 +180,19 @@ class ApiClient {
     throw const FormatException('Expected JSON object.');
   }
 
-  ApiException _toException(int status, Map<String, dynamic> body) {
+  ApiException _toException(
+    int status,
+    Map<String, dynamic> body, {
+    required String path,
+  }) {
     // FastAPI validation errors use `detail`; the project's BackendError handler
     // uses `error`. Support both without displaying raw backend internals.
     final payload = body['error'] ?? body['detail'];
     final code = payload is Map ? '${payload['code'] ?? 'REQUEST_FAILED'}' : '';
     final safeMessage = switch (status) {
       400 => 'Demande invalide. Vérifiez les informations et réessayez.',
+      401 when path.startsWith('/api/v1/auth/login/') =>
+        'La connexion biométrique a été refusée. Recommencez la vérification.',
       401 => 'Session expirée. Veuillez vous reconnecter.',
       403 => 'Cette opération n’est pas autorisée pour votre compte.',
       404 => 'Service ou dossier introuvable. Vérifiez la configuration.',

@@ -1,4 +1,5 @@
-import 'dart:typed_data';
+import 'dart:convert';
+import 'package:flutter/services.dart';
 
 import 'package:bea_mobile/core/bank/bank_backend.dart';
 import 'package:bea_mobile/main.dart';
@@ -7,7 +8,13 @@ import 'package:bea_mobile/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final _jpeg = Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+// Two synthetic one-pixel JPEG captures.
+final _jpeg = base64Decode(
+  '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAaADAAQAAAABAAAAAQAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAQABAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A+P6KKK9A/hs//9k=',
+);
+final _back = base64Decode(
+  '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAaADAAQAAAABAAAAAQAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAQABAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A/OOiiivtD9EP/9k=',
+);
 final _video = RecordedVideo(
   bytes: Uint8List.fromList([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]),
   contentType: 'video/mp4',
@@ -51,6 +58,20 @@ class FakeBank extends BankBackend {
     signInCalls++;
     signedIn = true;
   }
+
+  @override
+  Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
+      throw UnsupportedError('Login challenge is not used in this test.');
+
+  @override
+  Future<void> uploadLoginVideo(
+    String loginVerificationId,
+    RecordedVideo video,
+  ) async => throw UnsupportedError('Login video is not used in this test.');
+
+  @override
+  Future<String> verifyLogin(String loginVerificationId) async =>
+      throw UnsupportedError('Login verification is not used in this test.');
 
   @override
   Future<bool> hasSession() async => signedIn;
@@ -192,11 +213,26 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     recorded = [];
+    const channel = MethodChannel('bea/card_text');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async =>
+          base64Encode(call.arguments as Uint8List) == base64Encode(_back)
+          ? [
+              'Adresse: 12 rue du Test',
+              'Commune: Commune test',
+              'Code postal: 16000',
+            ]
+          : ['Prénom: Lina', 'Date de naissance: 01.01.1990'],
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(
       BeaApp(
         backend: bank,
         capture: CaptureDevices(
-          photo: (_, _) async => _jpeg,
+          photo: (_, title) async => title.contains('Verso') ? _back : _jpeg,
           challenge: (_, challenge, _) async {
             recorded.add(challenge);
             return _video;
@@ -204,6 +240,8 @@ void main() {
         ),
       ),
     );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   }
 
   Future<void> signIn(WidgetTester tester) async {
@@ -226,6 +264,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Passer'));
     await tester.pumpAndSettle();
+    for (final (index, text) in [
+      'Nadia',
+      'Test',
+      '661234567',
+      'test@example.org',
+    ].indexed) {
+      await tester.enterText(find.byType(TextFormField).at(index), text);
+    }
     await tester.ensureVisible(find.byType(Checkbox));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox));
@@ -241,10 +287,28 @@ void main() {
     await tester.pump();
     await tapText(tester, 'Vérifier le code');
     await tapText(tester, 'Capturer le recto');
+    expect(
+      find.bySemanticsLabel('Recto de la carte d’identité capturé'),
+      findsOneWidget,
+    );
     await tapText(tester, 'Capturer le verso');
-    await tapText(tester, 'Continuer');
+    expect(
+      find.bySemanticsLabel('Verso de la carte d’identité capturé'),
+      findsOneWidget,
+    );
+    await tapText(tester, 'Vérifier mes informations');
+    expect(find.text('12 rue du Test'), findsOneWidget);
+    expect(find.text('Lina'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('commune')),
+      'Commune corrigée',
+    );
+    await tapText(tester, 'Confirmer et continuer');
     expect(find.text('Défi de vivacité'), findsOneWidget);
-    expect(find.textContaining('modèle de démonstration, non validé'), findsWidgets);
+    expect(
+      find.textContaining('modèle de démonstration, non validé'),
+      findsWidgets,
+    );
   }
 
   testWidgets('sign-in is a labelled development login, not PIN or Face ID', (
@@ -291,7 +355,7 @@ void main() {
       DocumentSide.back,
     ]);
     for (final upload in bank.uploads) {
-      expect(upload.bytes, _jpeg);
+      expect(upload.bytes, upload.side == DocumentSide.front ? _jpeg : _back);
       expect(upload.type, DocumentType.nationalId);
       expect(upload.contentType, 'image/jpeg');
     }
@@ -300,7 +364,10 @@ void main() {
     await tapText(tester, 'Démarrer le défi');
     expect(recorded.single.steps, [ChallengeStep.left, ChallengeStep.right]);
     expect(bank.videos.single, same(_video));
-    expect(bank.submitted?['first_name'], 'Ahmed');
+    expect(bank.submitted?['first_name'], 'Lina');
+    expect(bank.submitted?['address_line'], '12 rue du Test');
+    expect(bank.submitted?['commune'], 'Commune corrigée');
+    expect(bank.submitted?['birth_date'], '01.01.1990');
     expect(bank.submitted?['wilaya'], 'Alger');
     expect(find.textContaining('Dossier dos_1 soumis'), findsOneWidget);
   });

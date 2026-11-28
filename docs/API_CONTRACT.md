@@ -507,7 +507,7 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
   ```powershell
   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
   ```
-- **Base URL by client environment** (make configurable via `--dart-define=API_BASE_URL=...`; never hardcode an IP):
+- **Base URL by client environment** (configurable via `--dart-define=API_BASE_URL=...`; Flutter currently defaults to the connected BEA server at `http://10.80.32.133:8000`):
   - **Android Emulator**: `http://10.0.2.2:8000`
   - **iOS Simulator / Localhost Desktop**: `http://127.0.0.1:8000`
   - **Physical Device or Another Laptop on LAN**: `http://<HOST_LAN_IP>:8000` (ensure Windows Firewall allows inbound TCP `8000` on private network).
@@ -515,8 +515,10 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 ---
 
 ## 7. Planned / Not Yet Implemented Endpoints & Phase 2 Auth Endpoints
-The following endpoints from the initial project plan are **NOT implemented** and must not be called by Flutter:
-- `GET /api/v1/audit/events` (audit log viewer)
+The following endpoints from the initial project plan remain **NOT implemented** on the customer API and must not be called by Flutter:
+- `POST /api/v1/auth/login-pin`
+- `POST /api/v1/biometric/verify` (replaced by the payment step-up flow in Section 8)
+- `GET /api/v1/audit/events` (customer-facing audit log viewer; staff audit logs are served via `/api/v1/staff/audit/events` per Section 9)
 
 ### Phase 2 Accounts & Biometric Login Endpoints (DEC-020 — Implemented)
 - `POST /api/v1/auth/onboarding-session` — issues an anonymous onboarding JWT (`token_use="onboarding"`), scoped strictly to `/api/v1/kyc/sessions*` (rejected `403` on `/wallet`, `/payments/*`, `/biometric/*`, `/auth/me`). On `POST /api/v1/kyc/sessions/{session_id}/submit`, creates the `User` account, `BEA-XXXXXXXX` `customer_number`, and `10000.00 DZD` wallet, and returns `user_id`, `customer_number`, and `access_token`.

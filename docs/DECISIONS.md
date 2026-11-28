@@ -211,7 +211,6 @@
 ### Mobile card requests · 2026-11-27
 
 The mobile app saves the selected Mastercard on the device for a branch visit. Card controls apply to the demo card. Both use the existing secure storage, scoped by app mode and development identity. Visibility choices last only for the current visit and reset when the app loses focus. BEA lists six card products and requires branch subscription. [BEA Mastercard](https://bea.dz/mastercard)
-
 ## DEC-021 — Decoder Timestamp Tolerance for Mobile Recordings (2026-11-28)
 
 **Context**: Real-phone challenge videos were all rejected with `UNRELIABLE_DURATION_TIMESTAMPS` (KI-11). The rule
@@ -227,3 +226,10 @@ grab-count and wall-clock caps.
 be shorter than the real one, so the minimum-duration check is not weakened.
 
 **Status**: Implemented and unit-tested with simulated phone timestamp patterns; real-device confirmation pending.
+
+## DEC-022 — On-device live KYC framing assistance
+- **Date**: 2026-11-28
+- **Status**: IMPLEMENTED
+- **Decision**: Run live card-edge guidance with `document_scan` (Apple Vision on iOS and OpenCV on Android) and live face bounds with Google ML Kit. Draw actual detected geometry over the camera preview, with a clearly labeled searching/error state when no real geometry is available. Keep capture manual and leave identity/liveness approval to the existing server flow; these detectors only help position a document or face in the camera.
+- **Native setup**: iOS includes the ML Kit face detector resource bundle and linker flags required by the plugin. Android camera YUV420 frames are converted to NV21 for the ML Kit face detector.
+- **Validation**: `dart analyze lib`, `flutter build ios --release --no-codesign`, and `flutter build apk --release` succeed. Physical-device overlay alignment and camera behavior remain to be validated.

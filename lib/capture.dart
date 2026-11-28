@@ -19,6 +19,39 @@ class _PhotoCaptureState extends State<_PhotoCapture>
   bool opening = false;
   bool working = false;
   int cameraRun = 0;
+  int detectionGeneration = 0;
+  bool processingFrame = false;
+  DateTime? lastDetectionAt;
+  DocumentDetector? documentDetector;
+  FaceDetector? faceDetector;
+  final CornerStabilizer cornerStabilizer = CornerStabilizer(smoothing: .42);
+  DocumentCorners? documentCorners;
+  _LiveFaceFrame? liveFace;
+  String? detectionError;
+
+  bool get supportsLiveDetection =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  bool get targetIsIOS => defaultTargetPlatform == TargetPlatform.iOS;
+  bool get targetIsAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  bool get _guideDetected =>
+      widget.selfie ? liveFace != null : documentCorners != null;
+
+  String get _liveDetectionLabel {
+    if (!supportsLiveDetection) return 'APERÇU EN DIRECT · $captureLabel';
+    if (detectionError != null) return 'DÉTECTION EN DIRECT INDISPONIBLE';
+    if (widget.selfie) {
+      return liveFace == null
+          ? 'RECHERCHE DU VISAGE'
+          : 'VISAGE DÉTECTÉ · RESTEZ CENTRÉ';
+    }
+    return documentCorners == null
+        ? 'RECHERCHE DES BORDS'
+        : 'DOCUMENT DÉTECTÉ · GARDEZ IMMOBILE';
+  }
 
   bool get passport => widget.title.toLowerCase().contains('passeport');
   String get captureLabel => widget.selfie
@@ -44,7 +77,8 @@ class _PhotoCaptureState extends State<_PhotoCapture>
     cameraRun++;
     final active = camera;
     camera = null;
-    unawaited(active?.dispose());
+    unawaited(_releaseCamera(active));
+    unawaited(faceDetector?.close());
     super.dispose();
   }
 
@@ -56,7 +90,7 @@ class _PhotoCaptureState extends State<_PhotoCapture>
       final active = camera;
       camera = null;
       if (mounted) setState(() => opening = false);
-      unawaited(active?.dispose());
+      unawaited(_releaseCamera(active));
     } else if (state == AppLifecycleState.resumed &&
         camera == null &&
         photo == null) {
@@ -90,6 +124,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
         selected,
         ResolutionPreset.high,
         enableAudio: false,
+        imageFormatGroup: targetIsIOS
+            ? ImageFormatGroup.bgra8888
+            : ImageFormatGroup.yuv420,
       );
       await candidate.initialize();
       if (!mounted || run != cameraRun) {
@@ -99,7 +136,9 @@ class _PhotoCaptureState extends State<_PhotoCapture>
         camera = candidate;
         opening = false;
       });
+      final readyCamera = candidate;
       candidate = null;
+      await _startDetectionStream(readyCamera);
     } on CameraException catch (exception) {
       if (!mounted || run != cameraRun) return;
       setState(() {
@@ -123,6 +162,287 @@ class _PhotoCaptureState extends State<_PhotoCapture>
     }
   }
 
+  Future<void> _startDetectionStream(CameraController controller) async {
+    if (!supportsLiveDetection) {
+      if (mounted) setState(() => detectionError = 'unsupported');
+      return;
+    }
+    if (!controller.value.isInitialized || controller.value.isStreamingImages) {
+      return;
+    }
+    if (widget.selfie) {
+      faceDetector ??= FaceDetector(
+        options: FaceDetectorOptions(
+          performanceMode: FaceDetectorMode.fast,
+          minFaceSize: .12,
+        ),
+      );
+    } else {
+      documentDetector ??= DocumentDetector();
+    }
+    final generation = ++detectionGeneration;
+    lastDetectionAt = null;
+    cornerStabilizer.reset();
+    if (mounted) {
+      setState(() {
+        documentCorners = null;
+        liveFace = null;
+        detectionError = null;
+      });
+    }
+    try {
+      await controller.startImageStream(
+        (image) =>
+            unawaited(_processCameraFrame(image, controller, generation)),
+      );
+    } catch (_) {
+      if (mounted && generation == detectionGeneration) {
+        setState(() => detectionError = 'stream');
+      }
+    }
+  }
+
+  Future<void> _stopDetectionStream(CameraController controller) async {
+    detectionGeneration++;
+    cornerStabilizer.reset();
+    if (mounted) {
+      setState(() {
+        documentCorners = null;
+        liveFace = null;
+      });
+    }
+    try {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (_) {
+      // The camera can already have been released by the operating system.
+    }
+  }
+
+  Future<void> _releaseCamera(CameraController? controller) async {
+    if (controller == null) return;
+    detectionGeneration++;
+    cornerStabilizer.reset();
+    try {
+      if (controller.value.isStreamingImages) {
+        await controller.stopImageStream();
+      }
+    } catch (_) {
+      // The camera can already have been released by the operating system.
+    }
+    await controller.dispose();
+  }
+
+  Future<void> _processCameraFrame(
+    CameraImage image,
+    CameraController controller,
+    int generation,
+  ) async {
+    if (!mounted ||
+        generation != detectionGeneration ||
+        processingFrame ||
+        photo != null) {
+      return;
+    }
+    final now = DateTime.now();
+    final minimumInterval = widget.selfie
+        ? const Duration(milliseconds: 180)
+        : const Duration(milliseconds: 160);
+    if (lastDetectionAt != null &&
+        now.difference(lastDetectionAt!) < minimumInterval) {
+      return;
+    }
+    lastDetectionAt = now;
+    processingFrame = true;
+    try {
+      if (widget.selfie) {
+        final input = _faceInput(image, controller);
+        if (input == null) {
+          if (mounted && generation == detectionGeneration) {
+            setState(() => detectionError = 'format');
+          }
+          return;
+        }
+        final faces = await faceDetector!.processImage(input);
+        if (!mounted || generation != detectionGeneration) return;
+        Face? largest;
+        for (final face in faces) {
+          if (largest == null ||
+              face.boundingBox.width * face.boundingBox.height >
+                  largest.boundingBox.width * largest.boundingBox.height) {
+            largest = face;
+          }
+        }
+        final next = largest == null
+            ? null
+            : _LiveFaceFrame(
+                bounds: largest.boundingBox,
+                imageSize: Size(
+                  image.width.toDouble(),
+                  image.height.toDouble(),
+                ),
+                rotation: input.metadata!.rotation,
+              );
+        setState(() {
+          liveFace = _smoothFace(liveFace, next);
+          detectionError = null;
+        });
+      } else {
+        final input = _documentInput(image, controller);
+        if (input == null) {
+          if (mounted && generation == detectionGeneration) {
+            setState(() => detectionError = 'format');
+          }
+          return;
+        }
+        final corners = await documentDetector!.detect(input);
+        if (!mounted || generation != detectionGeneration) return;
+        setState(() {
+          documentCorners = cornerStabilizer.add(corners);
+          detectionError = null;
+        });
+      }
+    } catch (_) {
+      if (mounted && generation == detectionGeneration) {
+        setState(() => detectionError = 'detector');
+      }
+    } finally {
+      processingFrame = false;
+    }
+  }
+
+  _LiveFaceFrame? _smoothFace(_LiveFaceFrame? previous, _LiveFaceFrame? next) {
+    if (next == null || previous == null) return next;
+    return _LiveFaceFrame(
+      bounds: Rect.lerp(previous.bounds, next.bounds, .48) ?? next.bounds,
+      imageSize: next.imageSize,
+      rotation: next.rotation,
+    );
+  }
+
+  ScanInput? _documentInput(CameraImage image, CameraController controller) {
+    final rotation = targetIsIOS ? 0 : _cameraRotation(controller);
+    if (rotation == null || image.planes.isEmpty) return null;
+    if (targetIsIOS && image.format.group == ImageFormatGroup.bgra8888) {
+      final plane = image.planes.first;
+      return ScanInput.bgraFrame(
+        width: image.width,
+        height: image.height,
+        rotation: rotation,
+        bytes: plane.bytes,
+        bytesPerRow: plane.bytesPerRow,
+      );
+    }
+    if (targetIsAndroid &&
+        image.format.group == ImageFormatGroup.yuv420 &&
+        image.planes.length >= 3) {
+      final y = image.planes[0];
+      final u = image.planes[1];
+      final v = image.planes[2];
+      return ScanInput.yuvFrame(
+        width: image.width,
+        height: image.height,
+        rotation: rotation,
+        yBytes: y.bytes,
+        uBytes: u.bytes,
+        vBytes: v.bytes,
+        yRowStride: y.bytesPerRow,
+        uvRowStride: u.bytesPerRow,
+        uvPixelStride: u.bytesPerPixel ?? 1,
+      );
+    }
+    return null;
+  }
+
+  InputImage? _faceInput(CameraImage image, CameraController controller) {
+    final rotationDegrees = targetIsIOS
+        ? controller.description.sensorOrientation
+        : _cameraRotation(controller);
+    if (rotationDegrees == null) return null;
+    final rotation = InputImageRotationValue.fromRawValue(rotationDegrees);
+    if (rotation == null || image.planes.isEmpty) return null;
+
+    Uint8List bytes;
+    InputImageFormat format;
+    if (targetIsIOS && image.format.group == ImageFormatGroup.bgra8888) {
+      bytes = image.planes.first.bytes;
+      format = InputImageFormat.bgra8888;
+    } else if (targetIsAndroid &&
+        image.format.group == ImageFormatGroup.nv21 &&
+        image.planes.length == 1) {
+      bytes = image.planes.first.bytes;
+      format = InputImageFormat.nv21;
+    } else if (targetIsAndroid &&
+        image.format.group == ImageFormatGroup.yuv420 &&
+        image.planes.length >= 3) {
+      bytes = _yuv420ToNv21(image);
+      format = InputImageFormat.nv21;
+    } else {
+      return null;
+    }
+
+    return InputImage.fromBytes(
+      bytes: bytes,
+      metadata: InputImageMetadata(
+        size: Size(image.width.toDouble(), image.height.toDouble()),
+        rotation: rotation,
+        format: format,
+        bytesPerRow: image.planes.first.bytesPerRow,
+      ),
+    );
+  }
+
+  int? _cameraRotation(CameraController controller) {
+    const orientations = <DeviceOrientation, int>{
+      DeviceOrientation.portraitUp: 0,
+      DeviceOrientation.landscapeLeft: 90,
+      DeviceOrientation.portraitDown: 180,
+      DeviceOrientation.landscapeRight: 270,
+    };
+    final orientation = orientations[controller.value.deviceOrientation];
+    if (orientation == null) return null;
+    final sensor = controller.description.sensorOrientation;
+    return controller.description.lensDirection == CameraLensDirection.front
+        ? (sensor + orientation) % 360
+        : (sensor - orientation + 360) % 360;
+  }
+
+  Uint8List _yuv420ToNv21(CameraImage image) {
+    final width = image.width;
+    final height = image.height;
+    final ySize = width * height;
+    final nv21 = Uint8List(ySize + ySize ~/ 2);
+    final yPlane = image.planes[0];
+    var target = 0;
+    for (var row = 0; row < height; row++) {
+      final start = row * yPlane.bytesPerRow;
+      nv21.setRange(target, target + width, yPlane.bytes, start);
+      target += width;
+    }
+
+    final uPlane = image.planes[1];
+    final vPlane = image.planes[2];
+    final uPixelStride = uPlane.bytesPerPixel ?? 1;
+    final vPixelStride = vPlane.bytesPerPixel ?? 1;
+    var uvIndex = ySize;
+    for (var row = 0; row < height ~/ 2; row++) {
+      final uStart = row * uPlane.bytesPerRow;
+      final vStart = row * vPlane.bytesPerRow;
+      for (var column = 0; column < width ~/ 2; column++) {
+        final uIndex = uStart + column * uPixelStride;
+        final vIndex = vStart + column * vPixelStride;
+        if (vIndex < vPlane.bytes.length && uvIndex < nv21.length) {
+          nv21[uvIndex++] = vPlane.bytes[vIndex];
+        }
+        if (uIndex < uPlane.bytes.length && uvIndex < nv21.length) {
+          nv21[uvIndex++] = uPlane.bytes[uIndex];
+        }
+      }
+    }
+    return nv21;
+  }
+
   String _describeCameraError(String code) {
     final normalized = code.toLowerCase();
     if (normalized.contains('denied') ||
@@ -143,10 +463,26 @@ class _PhotoCaptureState extends State<_PhotoCapture>
       error = null;
     });
     try {
+      await _stopDetectionStream(controller);
       final file = await controller.takePicture();
       try {
-        final bytes = await file.readAsBytes();
-        if (mounted) setState(() => photo = bytes);
+        Uint8List bytes;
+        if (!widget.selfie && supportsLiveDetection) {
+          final scan = await cropCardPhoto(file.path);
+          if (scan == null) {
+            if (mounted && camera == controller) {
+              setState(
+                () => error =
+                    'Bords introuvables. Placez la pièce sur un fond contrasté et reprenez la photo.',
+              );
+            }
+            return;
+          }
+          bytes = scan.bytes;
+        } else {
+          bytes = await file.readAsBytes();
+        }
+        if (mounted && camera == controller) setState(() => photo = bytes);
       } finally {
         await releaseCameraFile(file.path);
       }
@@ -159,7 +495,24 @@ class _PhotoCaptureState extends State<_PhotoCapture>
         setState(() => error = 'La photo n’a pas pu être prise. Réessayez.');
       }
     } finally {
+      if (mounted && photo == null && camera == controller) {
+        await _startDetectionStream(controller);
+      }
       if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> retakePhoto() async {
+    final controller = camera;
+    if (working) return;
+    setState(() {
+      photo = null;
+      error = null;
+    });
+    if (controller == null) {
+      await openCamera();
+    } else {
+      await _startDetectionStream(controller);
     }
   }
 
@@ -169,7 +522,7 @@ class _PhotoCaptureState extends State<_PhotoCapture>
     setState(() => working = true);
     final active = camera;
     camera = null;
-    await active?.dispose();
+    await _releaseCamera(active);
     if (mounted) Navigator.pop(context, result);
   }
 
@@ -239,12 +592,6 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                         if (photo == null &&
                             controller != null &&
                             controller.value.isInitialized)
-                          CustomPaint(
-                            painter: _CameraGuidePainter(selfie: widget.selfie),
-                          ),
-                        if (photo == null &&
-                            controller != null &&
-                            controller.value.isInitialized)
                           Positioned(
                             top: 16,
                             left: 0,
@@ -266,14 +613,18 @@ class _PhotoCaptureState extends State<_PhotoCapture>
                                     Container(
                                       width: 7,
                                       height: 7,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xff46d3a2),
+                                      decoration: BoxDecoration(
+                                        color: detectionError != null
+                                            ? const Color(0xffffbd66)
+                                            : _guideDetected
+                                            ? const Color(0xff46d3a2)
+                                            : const Color(0xff50c8e8),
                                         shape: BoxShape.circle,
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      'APERÇU EN DIRECT · $captureLabel',
+                                      _liveDetectionLabel,
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 10,
@@ -422,7 +773,18 @@ class _PhotoCaptureState extends State<_PhotoCapture>
       child: SizedBox(
         width: 320,
         height: 320 * controller.value.aspectRatio,
-        child: CameraPreview(controller),
+        child: CameraPreview(
+          controller,
+          child: CustomPaint(
+            painter: _CameraGuidePainter(
+              selfie: widget.selfie,
+              corners: documentCorners,
+              face: liveFace,
+              lensDirection: controller.description.lensDirection,
+              iosCoordinates: targetIsIOS,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -466,7 +828,7 @@ class _PhotoCaptureState extends State<_PhotoCapture>
             ),
             const SizedBox(height: 8),
             TextButton.icon(
-              onPressed: working ? null : () => setState(() => photo = null),
+              onPressed: working ? null : retakePhoto,
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Reprendre la photo'),
               style: TextButton.styleFrom(foregroundColor: Colors.white70),
@@ -527,33 +889,141 @@ class _PhotoCaptureState extends State<_PhotoCapture>
   }
 }
 
+class _LiveFaceFrame {
+  const _LiveFaceFrame({
+    required this.bounds,
+    required this.imageSize,
+    required this.rotation,
+  });
+
+  final Rect bounds;
+  final Size imageSize;
+  final InputImageRotation rotation;
+}
+
 class _CameraGuidePainter extends CustomPainter {
-  const _CameraGuidePainter({required this.selfie});
+  const _CameraGuidePainter({
+    required this.selfie,
+    required this.corners,
+    required this.face,
+    required this.lensDirection,
+    required this.iosCoordinates,
+  });
+
   final bool selfie;
+  final DocumentCorners? corners;
+  final _LiveFaceFrame? face;
+  final CameraLensDirection lensDirection;
+  final bool iosCoordinates;
+
+  Rect _defaultGuide(Size size) => selfie
+      ? Rect.fromCenter(
+          center: size.center(Offset.zero),
+          width: size.width * .64,
+          height: size.height * .74,
+        )
+      : Rect.fromCenter(
+          center: size.center(Offset.zero),
+          width: math.min(size.width - 42, (size.height - 110) * 1.586),
+          height:
+              math.min(size.width - 42, (size.height - 110) * 1.586) / 1.586,
+        );
+
+  Path _documentPath(Size size) {
+    final detected = corners;
+    if (detected == null) {
+      final guide = _defaultGuide(size);
+      return Path()
+        ..addRRect(RRect.fromRectAndRadius(guide, const Radius.circular(16)));
+    }
+    Offset point(ScanPoint point) =>
+        Offset(point.x * size.width, point.y * size.height);
+    return Path()
+      ..moveTo(point(detected.topLeft).dx, point(detected.topLeft).dy)
+      ..lineTo(point(detected.topRight).dx, point(detected.topRight).dy)
+      ..lineTo(point(detected.bottomRight).dx, point(detected.bottomRight).dy)
+      ..lineTo(point(detected.bottomLeft).dx, point(detected.bottomLeft).dy)
+      ..close();
+  }
+
+  Rect _faceBounds(Size canvasSize) {
+    final detected = face;
+    if (detected == null) return _defaultGuide(canvasSize);
+    final image = detected.imageSize;
+    final rotation = detected.rotation;
+    double x(double value) {
+      switch (rotation) {
+        case InputImageRotation.rotation90deg:
+          return value *
+              canvasSize.width /
+              (iosCoordinates ? image.width : image.height);
+        case InputImageRotation.rotation270deg:
+          return canvasSize.width -
+              value *
+                  canvasSize.width /
+                  (iosCoordinates ? image.width : image.height);
+        case InputImageRotation.rotation0deg:
+        case InputImageRotation.rotation180deg:
+          return lensDirection == CameraLensDirection.back
+              ? value * canvasSize.width / image.width
+              : canvasSize.width - value * canvasSize.width / image.width;
+      }
+    }
+
+    double y(double value) {
+      switch (rotation) {
+        case InputImageRotation.rotation90deg:
+        case InputImageRotation.rotation270deg:
+          return value *
+              canvasSize.height /
+              (iosCoordinates ? image.height : image.width);
+        case InputImageRotation.rotation0deg:
+        case InputImageRotation.rotation180deg:
+          return value * canvasSize.height / image.height;
+      }
+    }
+
+    final left = x(detected.bounds.left);
+    final right = x(detected.bounds.right);
+    final top = y(detected.bounds.top);
+    final bottom = y(detected.bounds.bottom);
+    final bounds = Rect.fromLTRB(
+      math.min(left, right),
+      math.min(top, bottom),
+      math.max(left, right),
+      math.max(top, bottom),
+    );
+    final padded = Rect.fromLTRB(
+      bounds.left - bounds.width * .28,
+      bounds.top - bounds.height * .25,
+      bounds.right + bounds.width * .28,
+      bounds.bottom + bounds.height * .28,
+    );
+    return Rect.fromLTRB(
+      padded.left.clamp(0, canvasSize.width),
+      padded.top.clamp(0, canvasSize.height),
+      padded.right.clamp(0, canvasSize.width),
+      padded.bottom.clamp(0, canvasSize.height),
+    );
+  }
+
+  Path _guidePath(Size size) {
+    if (!selfie) return _documentPath(size);
+    return Path()..addOval(_faceBounds(size));
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final guide = selfie
-        ? Rect.fromCenter(
-            center: size.center(Offset.zero),
-            width: size.width * .64,
-            height: size.height * .74,
-          )
-        : Rect.fromCenter(
-            center: size.center(Offset.zero),
-            width: math.min(size.width - 42, (size.height - 110) * 1.586),
-            height:
-                math.min(size.width - 42, (size.height - 110) * 1.586) / 1.586,
-          );
+    final guide = selfie ? _faceBounds(size) : _defaultGuide(size);
+    final guidePath = _guidePath(size);
     final mask = Path()
       ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size);
-    final hole = selfie
-        ? (Path()..addOval(guide))
-        : (Path()..addRRect(
-            RRect.fromRectAndRadius(guide, const Radius.circular(16)),
-          ));
-    mask.addPath(hole, Offset.zero);
+      ..addRect(Offset.zero & size)
+      ..addPath(guidePath, Offset.zero);
+    final detected = selfie ? face != null : corners != null;
+    final guideColor = detected
+        ? const Color(0xff46d3a2)
+        : const Color(0xff20c1df);
     canvas.drawPath(
       mask,
       Paint()
@@ -561,13 +1031,33 @@ class _CameraGuidePainter extends CustomPainter {
         ..style = PaintingStyle.fill,
     );
     canvas.drawPath(
-      hole,
+      guidePath,
       Paint()
-        ..color = const Color(0xff20c1df)
+        ..color = guideColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
+        ..strokeWidth = detected ? 3.5 : 2.5,
     );
+
+    if (corners != null && !selfie) {
+      final marker = Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.fill;
+      for (final point in [
+        corners!.topLeft,
+        corners!.topRight,
+        corners!.bottomRight,
+        corners!.bottomLeft,
+      ]) {
+        canvas.drawCircle(
+          Offset(point.x * size.width, point.y * size.height),
+          4,
+          marker,
+        );
+      }
+      return;
+    }
     if (selfie) return;
+
     const arm = 23.0;
     const corner = 16.0;
     final cornerPaint = Paint()
@@ -598,5 +1088,9 @@ class _CameraGuidePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CameraGuidePainter oldDelegate) =>
-      oldDelegate.selfie != selfie;
+      oldDelegate.selfie != selfie ||
+      oldDelegate.corners != corners ||
+      oldDelegate.face != face ||
+      oldDelegate.lensDirection != lensDirection ||
+      oldDelegate.iosCoordinates != iosCoordinates;
 }

@@ -1,6 +1,7 @@
 // Match the Material API used by the stable Flutter target.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 
 import '../../app/bea_logo.dart';
 import '../../app/private_visibility.dart';
@@ -325,15 +326,22 @@ class _BalanceCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             if (loading)
-              const SizedBox(
+              SizedBox(
                 height: 39,
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: SizedBox.square(
-                    dimension: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
+                  child: Shimmer.fromColors(
+                    enabled: !MediaQuery.disableAnimationsOf(context),
+                    period: const Duration(milliseconds: 1500),
+                    baseColor: Colors.white.withValues(alpha: .16),
+                    highlightColor: Colors.white.withValues(alpha: .58),
+                    child: Container(
+                      width: 168,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ),
@@ -362,14 +370,18 @@ class _BalanceCard extends StatelessWidget {
                 child: Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(
-                        text: balance,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 31,
-                          height: 1.1,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.7,
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.baseline,
+                        baseline: TextBaseline.alphabetic,
+                        child: AnimatedAmountText(
+                          value: balance,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 31,
+                            height: 1.1,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -.7,
+                          ),
                         ),
                       ),
                       TextSpan(

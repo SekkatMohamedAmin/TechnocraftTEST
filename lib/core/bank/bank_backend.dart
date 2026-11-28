@@ -19,14 +19,21 @@ abstract class BankBackend {
   /// Development sign-in (`POST /api/v1/auth/dev-login`). Not a PIN or
   /// biometric authentication.
   Future<void> signIn();
-  Future<void> startOnboardingSession();
+  Future<void> startOnboardingSession() => signIn();
+
+  /// Server-directed biometric login: identifier → challenge → video → token.
   Future<LivenessChallenge> createLoginChallenge(String identifier);
   Future<void> uploadLoginVideo(
     String loginVerificationId,
     RecordedVideo video,
   );
-  Future<UserProfile> verifyBiometricLogin(String loginVerificationId);
-  Future<UserProfile> me();
+  Future<String> verifyLogin(String loginVerificationId);
+  Future<UserProfile?> verifyBiometricLogin(String loginVerificationId) async {
+    await verifyLogin(loginVerificationId);
+    return me();
+  }
+
+  Future<UserProfile?> me() async => null;
   Future<bool> hasSession();
   Future<void> signOut();
   String get userLabel;
@@ -40,11 +47,11 @@ abstract class BankBackend {
     required String contentType,
   });
   Future<LivenessChallenge> issueLivenessChallenge(String sessionId);
-  Future<LiveGuidance> guideLivenessFrame(
+  Future<LiveGuidance?> guideLivenessFrame(
     String sessionId, {
     required ChallengeStep targetStep,
     required Uint8List jpegBytes,
-  });
+  }) async => null;
   Future<KycSession> uploadLivenessVideo(
     String sessionId, {
     required String challengeId,
