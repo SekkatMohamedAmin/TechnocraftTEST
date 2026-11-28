@@ -2,6 +2,14 @@
 
 Prioritized tasks with measurable acceptance criteria.
 
+## 0a. [P0] Run the consented calibration collection (KI-04, KI-12, KI-26)
+- Clear the legal gate in `docs/CONSENTED_COLLECTION_PROTOCOL.md` section 2 (ENSIA / ANPDP answer filed), name the
+  data custodian, prepare the encrypted folder, print consent forms.
+- Collect >= 50 participants (balanced gender and hijab / no hijab), then run
+  `python -m ai.evaluation.calibrate --data-dir data/consented`.
+- **Acceptance**: report with test FAR/FRR at FAR 1 % (and 0.1 % if >= 3 000 test impostors), APCER per attack type
+  and BPCER, with 95 % intervals; chosen thresholds recorded in `docs/DECISIONS.md` and set via env vars.
+
 ## 0. [P0] Run the connected app & staff portal end-to-end (KI-24)
 - Start backend (`uvicorn app.main:app --host 0.0.0.0 --port 8000`), seed a staff admin (`python -m app.cli.seed_staff`), and start `staff_portal` (`npm run dev`). On a real Android/iOS device, run `flutter run --dart-define=API_BASE_URL=http://<PC LAN IP>:8000` and walk through: onboarding → head-turn challenge → enrollment / manual review in staff portal → biometric login → QR payment step-up.
 

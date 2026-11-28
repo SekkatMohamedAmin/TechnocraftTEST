@@ -5,6 +5,22 @@
 - Added staff agent provisioning & management (`GET/POST /api/v1/staff/agents`, `PATCH /api/v1/staff/agents/{staff_id}`), full search/filter/sort on `/kyc/queue`, `/audit/events`, and `/logins`, plus real-time onboarding & biometric login telemetry (`GET /api/v1/staff/telemetry/summary`, SSE `/api/v1/staff/telemetry/stream`).
 - Upgraded `staff_portal/` React SPA with 5 ABAC-gated views: Live Onboardings & Logins, KYC Review & In-Depth AI Layer Inspector, Biometric Logins, Agents & ABAC, and Audit Log (`tsc -b && vite build` passing, backend `96 passed`).
 
+## 2026-11-28 — Threshold Calibration Tooling for a Consented ENSIA Collection
+- Decision (team lead): calibrate thresholds on a consented in-house collection; no public dataset is lawful and
+  representative of Algerian customers (web search found only web-scraped sets such as FAGE_v2).
+- Added `docs/CONSENTED_COLLECTION_PROTOCOL.md` (legal gate incl. Law 18-07 / ANPDP check, pseudonymous codes,
+  encrypted storage, retention to 2027-03-31, capture plan: printed portrait, selfies, head-turn videos, print and
+  screen-replay attacks, sample-size table) and `docs/forms/CONSENT_FORM_FR.md`.
+- Added `ai/evaluation/calibrate.py`: manifest consent gate (signed, not withdrawn, scopes; unlisted folders are never
+  read), participant-disjoint 50/50 split, threshold at target FAR (1 %, 0.1 %) / APCER (5 %, 10 %) chosen on the
+  calibration half with a rule-of-three guard, single test scoring, participant-level bootstrap 95 % CIs, attack-type
+  and self-declared subgroup breakdowns, failure-to-acquire counts.
+- Tests: `ai/tests/test_calibrate.py` (13). They caught a rounding bug in the first draft (threshold rounded back
+  onto the last allowed impostor score, giving FAR 1.1 % for a 1 % target). AI suite 155 passed. CLI smoke-run with
+  real YuNet/SFace/MiniFASNet on the MIT synthetic portraits: runs end to end, correctly proposes no threshold.
+- `.gitignore`: `data/consented/`, `ai/evaluation/results/consented/`, `.claude/`, `config/dev.json`.
+- Not done: no participant has been recorded; thresholds unchanged (0.363 / 0.5 / 0.5).
+
 ## 2026-11-28 — Manual-Review Sessions No Longer Expire Before a Decision (review H1)
 - Bug on `main`: the applicant's app polling a session in `MANUAL_REVIEW` after the 30-minute TTL flipped it to `EXPIRED`
   and purged its media and enrollment template, so reviewers could not decide; an approval also kept the old

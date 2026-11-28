@@ -74,3 +74,11 @@ app.*.map.json
 /ios/Flutter/flutter_export_environment.sh
 /ios/Pods/
 /ios/.symlinks/
+
+# Consented biometric collection: never commit raw data or per-participant results (docs/CONSENTED_COLLECTION_PROTOCOL.md)
+data/consented/
+ai/evaluation/results/consented/
+
+# Local-only developer files (dev credentials, launch configs, per-environment app config)
+.claude/
+config/dev.json
