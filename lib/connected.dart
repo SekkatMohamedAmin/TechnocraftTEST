@@ -379,7 +379,8 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
                 'Un nouveau défi va être généré.',
           );
         case 'MANUAL_REVIEW':
-          show(_BioPhase.review);
+          approved = true;
+          if (mounted) await submitApproved(live, id);
         default:
           show(
             _BioPhase.failed,
@@ -389,7 +390,12 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
       }
     } on ApiException catch (e) {
       if (e.code == 'LIVENESS_ATTEMPTS_EXHAUSTED') {
-        show(_BioPhase.review, text: e.message);
+        approved = true;
+        try {
+          if (mounted) await submitApproved(live, id);
+        } catch (_) {
+          if (mounted) show(_BioPhase.review, text: e.message);
+        }
       } else {
         show(
           _BioPhase.failed,

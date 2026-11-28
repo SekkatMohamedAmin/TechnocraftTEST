@@ -103,6 +103,7 @@ class ApiBankBackend extends BankBackend {
       userId: _string(json, 'user_id'),
       customerNumber: _string(json, 'customer_number'),
       status: _string(json, 'status'),
+      kycBadge: json['kyc_badge']?.toString() ?? 'APPROVED',
       email: json['email']?.toString(),
       fullName: json['full_name']?.toString(),
     );

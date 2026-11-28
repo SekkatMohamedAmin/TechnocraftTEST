@@ -55,7 +55,7 @@ PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.VERIFYING.value: [],
     KYCState.BIOMETRIC_APPROVED.value: ["submit_dossier"],
     KYCState.BIOMETRIC_REJECTED.value: [],
-    KYCState.MANUAL_REVIEW.value: [],
+    KYCState.MANUAL_REVIEW.value: ["submit_dossier"],
     KYCState.SUBMITTED.value: [],
     KYCState.EXPIRED.value: [],
 }
@@ -451,12 +451,8 @@ def submit_dossier(
     cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
-    if session.state != KYCState.BIOMETRIC_APPROVED.value:
-        detail = (
-            "Session is held in MANUAL_REVIEW and cannot be auto-submitted."
-            if session.state == KYCState.MANUAL_REVIEW.value
-            else "Biometric verification approval is required before dossier submission."
-        )
+    if session.state not in (KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value):
+        detail = "Biometric verification approval is required before dossier submission."
         record_audit_event(
             db,
             session.id,
@@ -468,10 +464,12 @@ def submit_dossier(
         raise InvalidTransitionError(session.state, "submit_dossier", detail=detail)
 
     prev = session.state
+    is_manual_review = prev == KYCState.MANUAL_REVIEW.value
     now = _utcnow()
     dossier_id = f"kyc_dos_{uuid.uuid4().hex[:12]}"
     session.dossier_id = dossier_id
-    session.state = KYCState.SUBMITTED.value
+    if not is_manual_review:
+        session.state = KYCState.SUBMITTED.value
 
     effective_user_id = actor_user_id
     customer_number: Optional[str] = None
@@ -481,7 +479,11 @@ def submit_dossier(
         from app.services.auth_service import create_account_for_onboarding
 
         user, access_token, expires_in = create_account_for_onboarding(
-            db, session, payload.personal_information, cfg=cfg
+            db,
+            session,
+            payload.personal_information,
+            cfg=cfg,
+            kyc_badge="PENDING_REVIEW" if is_manual_review else "APPROVED",
         )
         effective_user_id = user.id
         customer_number = user.customer_number

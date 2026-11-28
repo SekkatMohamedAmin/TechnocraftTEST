@@ -334,10 +334,14 @@ def decide_kyc_session(
     s.reviewed_at = now
     s.review_decision_note = payload.note.strip()
     s.updated_at = now
+    owner = db.get(User, s.owner_user_id)
     if payload.decision == "APPROVE":
         # The applicant still has to submit the dossier: give them a fresh onboarding window,
         # otherwise their next call would expire the session the reviewer just approved.
         s.expires_at = now + timedelta(minutes=cfg.kyc_session_ttl_minutes)
+        if owner is not None:
+            owner.kyc_badge = "APPROVED"
+            owner.updated_at = now
     else:
         # Data minimisation: a rejected applicant's media and face template are not kept.
         from app.services.kyc_service import purge_session_biometrics
@@ -348,6 +352,9 @@ def decide_kyc_session(
             "overall_status": "REJECTED",
             "reason": "MANUAL_REVIEW_REJECTED",
         }
+        if owner is not None:
+            owner.kyc_badge = "REJECTED"
+            owner.updated_at = now
 
     record_audit_event(
         db,

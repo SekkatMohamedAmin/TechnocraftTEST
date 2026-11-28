@@ -27,6 +27,7 @@ class User(Base):
     # E.164 (+213XXXXXXXXX), unique; used to address transfers (DEC-025).
     phone_number: Mapped[Optional[str]] = mapped_column(String(16), unique=True, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
+    kyc_badge: Mapped[str] = mapped_column(String(32), nullable=False, default="APPROVED")
     failed_biometric_logins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(

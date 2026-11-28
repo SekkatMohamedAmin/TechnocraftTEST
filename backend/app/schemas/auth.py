@@ -60,3 +60,4 @@ class UserProfileResponse(BaseModel):
     email: Optional[str] = None
     full_name: Optional[str] = None
     status: str
+    kyc_badge: str = "APPROVED"

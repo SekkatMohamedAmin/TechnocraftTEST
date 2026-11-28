@@ -60,6 +60,8 @@ def create_account_for_onboarding(
     session: KYCSession,
     personal_information: dict[str, Any],
     cfg: Settings = default_settings,
+    *,
+    kyc_badge: str = "APPROVED",
 ) -> tuple[User, str, int]:
     """Create a User + simulated DZD Wallet when an anonymous onboarding session submits."""
     email = _normalize_email(personal_information.get("email"))
@@ -93,6 +95,7 @@ def create_account_for_onboarding(
         full_name=full_name,
         phone_number=phone_number,
         status="ACTIVE",
+        kyc_badge=kyc_badge,
         failed_biometric_logins=0,
         created_at=now,
         updated_at=now,
@@ -408,4 +411,5 @@ def get_user_profile(db: Session, user_id: str) -> UserProfileResponse:
         email=user.email,
         full_name=user.full_name,
         status=user.status,
+        kyc_badge=user.kyc_badge,
     )

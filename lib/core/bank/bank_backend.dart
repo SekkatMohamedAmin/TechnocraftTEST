@@ -240,12 +240,14 @@ class UserProfile {
     required this.userId,
     required this.customerNumber,
     required this.status,
+    this.kycBadge = 'APPROVED',
     this.email,
     this.fullName,
   });
   final String userId;
   final String customerNumber;
   final String status;
+  final String kycBadge;
   final String? email;
   final String? fullName;
 }
