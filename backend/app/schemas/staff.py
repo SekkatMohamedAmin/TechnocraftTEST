@@ -46,6 +46,8 @@ class StaffKYCQueueItem(BaseModel):
     owner_user_id: str
     state: str
     applicant_ref: Optional[str] = None
+    applicant_display: Optional[str] = None
+    document_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     expires_at: datetime

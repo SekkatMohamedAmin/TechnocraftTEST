@@ -548,8 +548,9 @@ class RealAIVerificationAdapter:
             executed_at=datetime.now(timezone.utc),
         )
         outcome.pipeline_result = result.to_dict()  # server-only (spec JSON with scores and stages)
-        if status == "APPROVED" and result.live_embedding is not None:
-            # Server-only: averaged frontal-frame embedding, persisted as the template on dossier submit.
+        if status != "PROCESSING_ERROR" and result.live_embedding is not None:
+            # Server-only: averaged frontal-frame embedding, persisted as the template on dossier submit
+            # (or held safely while the session is in MANUAL_REVIEW and purged on reject/expiry).
             outcome.enrollment_embedding = np.asarray(result.live_embedding, dtype=np.float32).reshape(-1).tobytes()
         return outcome
 

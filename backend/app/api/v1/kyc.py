@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, Query, Request, WebSocket, status
 from fastapi.concurrency import run_in_threadpool
@@ -87,12 +87,15 @@ def submit_kyc_captures(
 )
 def issue_kyc_liveness_challenge(
     session_id: str,
+    applicant_ref: Annotated[Optional[str], Query(max_length=128)] = None,
     db: Session = Depends(get_db),
     current_user: AuthenticatedUser = Depends(get_current_user),
     cfg: Settings = Depends(get_settings),
 ) -> LivenessChallengeResponse:
     """Issue a server-random head-turn challenge (weak liveness; NOT presentation-attack detection)."""
-    return kyc_service.issue_liveness_challenge(db, session_id, actor_user_id=current_user.user_id, cfg=cfg)
+    return kyc_service.issue_liveness_challenge(
+        db, session_id, actor_user_id=current_user.user_id, cfg=cfg, applicant_ref=applicant_ref
+    )
 
 
 @router.put(
