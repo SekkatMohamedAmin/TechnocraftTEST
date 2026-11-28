@@ -152,27 +152,8 @@ def analyze_video_temporal_evidence(
                 usable=usable,
             )
         )
-        # Detect unexpected‑turn frames – they are not failures but require user re‑orientation.
-        if det.status == "UNEXPECTED_TURN":
-            turn_detected = True
-        t_det = time.perf_counter()
-        det = detector.detect(sampled.image, target_size=target_size, resize_mode=resize_mode)
-        if det.status == "UNEXPECTED_TURN":
-            turn_detected = True
-        det_ms_acc += (time.perf_counter() - t_det) * 1000.0
+        # Duplicate detection block removed – original block caused indentation errors and redundancy.
 
-        t_qual = time.perf_counter()
-        qual = assessor.assess(sampled.image, det)
-        qual_ms_acc += (time.perf_counter() - t_qual) * 1000.0
-
-        sel = det.selected_face
-        # Allow a pending turn status – we treat it as usable later after the user re‑orients.
-    usable = (det.status == "OK" or det.status == "UNEXPECTED_TURN") and sel is not None and qual.decision != "RETAKE_REQUIRED"
-        frame_evidence.append(
-            FrameTemporalEvidence(
-                frame_index=sampled.frame_index,
-                timestamp_ms=sampled.timestamp_ms,
-                timestamp_source=sampled.timestamp_source,
                 detection_status=det.status,
                 face_count=det.face_count,
                 detection_confidence=round(float(sel.score), 4) if sel is not None else None,
