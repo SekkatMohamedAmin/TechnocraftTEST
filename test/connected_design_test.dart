@@ -268,6 +268,12 @@ void main() {
     expect(find.text('Bonjour'), findsOneWidget);
     expect(
       find.textContaining(formatWholeAmount('10000'), findRichText: true),
+      findsNothing,
+    );
+    await tester.tap(find.byTooltip('Afficher le solde'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(formatWholeAmount('10000'), findRichText: true),
       findsOneWidget,
     );
     expect(find.text('Aucune opération pour le moment.'), findsOneWidget);

@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../app/bea_logo.dart';
 import '../../app/theme.dart';
 import '../../app/motion.dart';
 import 'dev_session.dart';
@@ -92,14 +93,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 child: Stack(
                   children: [
-                    Positioned(
+                    const Positioned(
                       right: 22,
                       top: 20,
-                      child: Icon(
-                        Icons.account_balance,
-                        size: 112,
-                        color: Colors.white.withValues(alpha: .09),
-                      ),
+                      child: Opacity(opacity: .5, child: BeaLogo(size: 112)),
                     ),
                     const Positioned(
                       left: 22,
@@ -184,12 +181,8 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _brand(BuildContext context) => Image.asset(
-    'assets/bea-lockup.png',
-    height: 36,
-    alignment: Alignment.centerLeft,
-    fit: BoxFit.contain,
-  );
+  Widget _brand(BuildContext context) =>
+      const Align(alignment: Alignment.centerLeft, child: BeaLogo(size: 48));
 }
 
 class _DevelopmentNote extends StatelessWidget {

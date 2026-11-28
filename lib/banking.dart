@@ -172,7 +172,7 @@ class Banking extends StatefulWidget {
   State<Banking> createState() => _BankingState();
 }
 
-class _BankingState extends State<Banking> {
+class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
   static const accounts = [
     'Compte Courant',
     'Compte Épargne',
@@ -199,7 +199,6 @@ class _BankingState extends State<Banking> {
   static const endings = ['67 89', '04 12', '15 47'];
   late int tab = widget.initialTab;
   int account = 0, filter = 0;
-  bool showBalance = true, online = true, contactless = true, locked = false;
   bool biometric = true, alerts = true;
   final unread = {0, 1};
   final search = TextEditingController();
@@ -254,12 +253,7 @@ class _BankingState extends State<Banking> {
       titleSpacing: 24,
       actionsPadding: const EdgeInsets.only(right: 20),
       title: tab == 0
-          ? Image.asset(
-              'assets/bea-mark.png',
-              width: 88,
-              height: 34,
-              alignment: Alignment.centerLeft,
-            )
+          ? const BeaLogo(size: 44)
           : Text(
               tab == 1
                   ? 'Mes comptes'
@@ -268,17 +262,18 @@ class _BankingState extends State<Banking> {
                   : 'Mon profil',
             ),
       actions: [
+        if (tab != 0) const BeaLogo(size: 36),
         if (tab == 0) ...[
           // The sample notifications have no server equivalent.
           if (live == null)
-          IconButton(
-            tooltip: 'Notifications',
-            icon: Badge(
-              isLabelVisible: unread.isNotEmpty,
-              child: assetIcon('bell'),
+            IconButton(
+              tooltip: 'Notifications',
+              icon: Badge(
+                isLabelVisible: unread.isNotEmpty,
+                child: assetIcon('bell'),
+              ),
+              onPressed: notifications,
             ),
-            onPressed: notifications,
-          ),
           IconButton(
             tooltip: 'Profil',
             onPressed: () => select(4),
@@ -473,7 +468,7 @@ class _BankingState extends State<Banking> {
             right: -18,
             bottom: -39,
             child: Image.asset(
-              'assets/emblem-white.png',
+              'assets/bea-icon.png',
               width: 155,
               opacity: const AlwaysStoppedAnimation(.08),
             ),
@@ -500,17 +495,7 @@ class _BankingState extends State<Banking> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => setState(() => showBalance = !showBalance),
-                    tooltip: showBalance
-                        ? 'Masquer le solde'
-                        : 'Afficher le solde',
-                    icon: assetIcon(
-                      showBalance ? 'eye' : 'hidden',
-                      size: 19,
-                      color: Colors.white70,
-                    ),
-                  ),
+                  balanceVisibilityButton(color: Colors.white70),
                 ],
               ),
               if (live != null && live!.wallet == null)
@@ -518,7 +503,7 @@ class _BankingState extends State<Banking> {
                   live!.error ?? 'Chargement du solde…',
                   style: const TextStyle(color: Colors.white, fontSize: 15),
                 )
-              else if (showBalance)
+              else if (privateValuesVisible)
                 BalanceReveal(
                   value: (account, amounts[account]),
                   child: FittedBox(
@@ -618,7 +603,11 @@ class _BankingState extends State<Banking> {
       ],
     ),
     if (live != null && operations.isEmpty)
-      panel(caption(live!.loading ? 'Chargement…' : 'Aucune opération pour le moment.'))
+      panel(
+        caption(
+          live!.loading ? 'Chargement…' : 'Aucune opération pour le moment.',
+        ),
+      )
     else
       operationList(operations.take(4)),
     const SizedBox(height: 16),
@@ -635,15 +624,15 @@ class _BankingState extends State<Banking> {
         ),
       )
     else
-    panel(
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: roundIcon(Icons.verified_user_outlined, color: green),
-        title: const Text('Votre compte est sécurisé'),
-        subtitle: const Text('Grâce à la vérification biométrique'),
-        onTap: () => select(4),
+      panel(
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: roundIcon(Icons.verified_user_outlined, color: green),
+          title: const Text('Votre compte est sécurisé'),
+          subtitle: const Text('Grâce à la vérification biométrique'),
+          onTap: () => select(4),
+        ),
       ),
-    ),
   ];
 
   Future<void> notifications() => showModalBottomSheet<void>(
@@ -664,6 +653,8 @@ class _BankingState extends State<Banking> {
             children: [
               Row(
                 children: [
+                  const BeaLogo(size: 32),
+                  const SizedBox(width: 8),
                   Expanded(child: heading('Notifications', size: 22)),
                   IconButton(
                     tooltip: 'Tout marquer comme lu',
@@ -818,32 +809,48 @@ class _BankingState extends State<Banking> {
     padding: const EdgeInsets.symmetric(vertical: 5),
   );
 
+  Widget balanceVisibilityButton({Color color = navy}) => IconButton(
+    onPressed: togglePrivateValues,
+    tooltip: privateValuesVisible ? 'Masquer le solde' : 'Afficher le solde',
+    icon: assetIcon(
+      privateValuesVisible ? 'eye' : 'hidden',
+      size: 19,
+      color: color,
+    ),
+  );
+
   List<Widget> accountPage() => [
     panel(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          eyebrow('AVOIRS TOTAUX'),
-          const SizedBox(height: 10),
-          heading(
-            live != null
-                ? '${amounts.first} DZD'
-                : '${formatWholeAmount((wallet.available + 3520000).toString())},00 DZD',
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [eyebrow('AVOIRS TOTAUX'), balanceVisibilityButton()],
           ),
+          const SizedBox(height: 10),
+          if (!privateValuesVisible)
+            heading('••••••••')
+          else
+            heading(
+              live != null
+                  ? '${amounts.first} DZD'
+                  : '${formatWholeAmount((wallet.available + 3520000).toString())},00 DZD',
+            ),
           if (live != null)
             caption('Portefeuille simulé du serveur de développement')
-          else ...[
-          const SizedBox(height: 17),
-          LinearProgressIndicator(
-            value: currentShare / 100,
-            color: navy,
-            backgroundColor: teal,
-            borderRadius: BorderRadius.all(Radius.circular(10)),
-          ),
-          const SizedBox(height: 9),
-          caption(
-            '● Courant · $currentShare %     ● Épargne · ${100 - currentShare} %',
-          ),
+          else if (privateValuesVisible) ...[
+            const SizedBox(height: 17),
+            LinearProgressIndicator(
+              value: currentShare / 100,
+              color: navy,
+              backgroundColor: teal,
+              borderRadius: BorderRadius.all(Radius.circular(10)),
+            ),
+            const SizedBox(height: 9),
+            caption(
+              '● Courant · $currentShare %     ● Épargne · ${100 - currentShare} %',
+            ),
           ],
         ],
       ),
@@ -865,22 +872,22 @@ class _BankingState extends State<Banking> {
               title: Text(accounts[i]),
               subtitle: Row(
                 children: [
-                  Flexible(child: Text('RIB •••• ${endings[i]}')),
+                  Flexible(child: Text('RIP •••• ${endings[i]}')),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Copier le RIB de démonstration',
+                    tooltip: 'Copier le RIP de démonstration',
                     icon: const Icon(Icons.copy, size: 15),
                     onPressed: () {
                       Clipboard.setData(
-                        ClipboardData(text: 'RIB •••• ${endings[i]}'),
+                        ClipboardData(text: 'RIP •••• ${endings[i]}'),
                       );
-                      message(context, 'RIB de démonstration copié');
+                      message(context, 'RIP de démonstration copié');
                     },
                   ),
                 ],
               ),
               trailing: Text(
-                '${amounts[i]}\n${i == 2 ? 'EUR' : 'DZD'}',
+                '${privateValuesVisible ? amounts[i] : '••••••••'}\n${i == 2 ? 'EUR' : 'DZD'}',
                 textAlign: TextAlign.right,
                 style: const TextStyle(
                   color: navy,
@@ -893,84 +900,12 @@ class _BankingState extends State<Banking> {
       ),
     ),
     const SizedBox(height: 23),
-    Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [heading('Ma carte', size: 17), caption('CIB Platinum')],
-    ),
-    const SizedBox(height: 13),
-    Stack(
-      alignment: Alignment.center,
-      children: [
-        const PlatinumCard(),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedOpacity(
-              duration: motionDuration(context),
-              opacity: locked ? 1 : 0,
-              child: ExcludeSemantics(
-                excluding: !locked,
-                child: Container(
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xe41f3950),
-                    borderRadius: BorderRadius.circular(23),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock_outline, color: Colors.white),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Carte bloquée',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 22),
-    panel(
-      Column(
-        children: [
-          if (live == null) ...[
-          detailRow('Plafond mensuel', '86 400,00 / 300 000,00 DZD'),
-          const LinearProgressIndicator(
-            value: .288,
-            color: teal,
-            backgroundColor: paper,
-            minHeight: 6,
-            borderRadius: BorderRadius.all(Radius.circular(8)),
-          ),
-          ],
-          const SizedBox(height: 12),
-          setting(
-            'Paiements en ligne',
-            'E-paiement CIB',
-            online,
-            (v) => setState(() => online = v),
-          ),
-          setting(
-            'Sans contact',
-            'Paiements TPE',
-            contactless,
-            (v) => setState(() => contactless = v),
-          ),
-          setting(
-            'Bloquer temporairement',
-            'Réactivable à tout moment',
-            locked,
-            (v) => setState(() => locked = v),
-          ),
-        ],
-      ),
+    _CardSection(
+      storagePrefix: live == null
+          ? 'bea_demo_card'
+          : 'bea_card_${AppConfig.apiBaseUrl}_${live!.bank.userLabel}',
+      visibleBalance: privateValuesVisible,
+      demoLimit: live == null,
     ),
   ];
 
@@ -1066,26 +1001,26 @@ class _BankingState extends State<Banking> {
               : 'Paiements autorisés par le serveur · ${live!.rejectedCount} tentative(s) refusée(s) non affichée(s), aucun débit.',
         )
       else
-      Row(
-        children: [
-          Expanded(
-            child: panel(
-              const Text(
-                'Entrées · nov.\n+ 87 500,00',
-                style: TextStyle(color: green),
+        Row(
+          children: [
+            Expanded(
+              child: panel(
+                const Text(
+                  'Entrées · nov.\n+ 87 500,00',
+                  style: TextStyle(color: green),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: panel(
-              Text(
-                'Sorties · nov.\n− ${formatWholeAmount((32580 + wallet.spent).toString())},00',
+            const SizedBox(width: 10),
+            Expanded(
+              child: panel(
+                Text(
+                  'Sorties · nov.\n− ${formatWholeAmount((32580 + wallet.spent).toString())},00',
+                ),
               ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       if (visible.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 18),
@@ -1178,18 +1113,18 @@ class _BankingState extends State<Banking> {
               ),
             )
           else
-          const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Ahmed Benali',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-              Text('+213 6•• •• •• 45', style: TextStyle(color: muted)),
-              SizedBox(height: 8),
-              _Verified('Identité vérifiée'),
-            ],
-          ),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Ahmed Benali',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                Text('+213 6•• •• •• 45', style: TextStyle(color: muted)),
+                SizedBox(height: 8),
+                _Verified('Identité vérifiée'),
+              ],
+            ),
         ],
       ),
     ),
@@ -1201,12 +1136,26 @@ class _BankingState extends State<Banking> {
         children: [
           // A local Face ID / fingerprint toggle has no effect on the server.
           if (live == null)
-          setting(
-            'Connexion biométrique',
-            'Face ID et empreinte digitale',
-            biometric,
-            (value) => setState(() => biometric = value),
-          ),
+            setting(
+              'Connexion biométrique',
+              'Face ID et empreinte digitale',
+              biometric,
+              (value) async {
+                if (!value &&
+                    !await bankPrompt(
+                      context,
+                      title: 'Désactiver la connexion biométrique ?',
+                      body:
+                          'Ce réglage sera désactivé dans votre profil de démonstration.',
+                      action: 'Désactiver',
+                      icon: Icons.fingerprint,
+                      caution: true,
+                    )) {
+                  return;
+                }
+                if (mounted) setState(() => biometric = value);
+              },
+            ),
           setting(
             'Alertes d’opérations',
             'Notification à chaque mouvement',
@@ -1258,10 +1207,26 @@ class _BankingState extends State<Banking> {
     ),
     const SizedBox(height: 10),
     OutlinedButton(
-      onPressed: () {
+      onPressed: () async {
+        if (!await bankPrompt(
+          context,
+          title: 'Se déconnecter ?',
+          body: 'Votre session sera fermée sur cet appareil.',
+          action: 'Se déconnecter',
+          icon: Icons.logout,
+        )) {
+          return;
+        }
+        if (!mounted) return;
         final connected = _Live.read(context);
         if (connected != null) {
-          unawaited(connected.bank.signOut());
+          try {
+            await connected.bank.signOut();
+          } on ApiException catch (e) {
+            if (mounted) message(context, e.message);
+            return;
+          }
+          if (!mounted) return;
           connected.clear();
         }
         Navigator.of(context).pushAndRemoveUntil(
@@ -1310,6 +1275,7 @@ class _TransfersState extends State<Transfers> {
     return Scaffold(
       backgroundColor: paper,
       appBar: AppBar(
+        actions: const [beaHeaderLogo],
         centerTitle: true,
         title: const Text(
           'Virements',
@@ -1491,9 +1457,10 @@ class RecipientDialog extends StatefulWidget {
 }
 
 class _RecipientDialogState extends State<RecipientDialog> {
-  String name = '', rib = '';
+  String name = '', rip = '';
   @override
   Widget build(BuildContext context) => AlertDialog(
+    icon: const Center(child: BeaLogo(size: 36)),
     title: const Text('Nouveau bénéficiaire'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -1504,10 +1471,10 @@ class _RecipientDialogState extends State<RecipientDialog> {
         ),
         const SizedBox(height: 10),
         TextField(
-          decoration: const InputDecoration(labelText: 'RIB de démonstration'),
+          decoration: const InputDecoration(labelText: 'RIP de démonstration'),
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          onChanged: (value) => setState(() => rib = value),
+          onChanged: (value) => setState(() => rip = value),
         ),
       ],
     ),
@@ -1517,10 +1484,12 @@ class _RecipientDialogState extends State<RecipientDialog> {
         child: const Text('Annuler'),
       ),
       TextButton(
-        onPressed: name.isEmpty || rib.length < 4
+        onPressed: name.isEmpty || rip.length < 4
             ? null
-            : () =>
-                  Navigator.pop(context, (name, rib.substring(rib.length - 4))),
+            : () => Navigator.pop(
+                  context,
+                  (name, rip.substring(rip.length - 4)),
+                ),
         child: const Text('Ajouter'),
       ),
     ],
@@ -1539,6 +1508,7 @@ class _TransferAmountState extends State<TransferAmount> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: const [beaHeaderLogo],
       centerTitle: true,
       title: const Text('Montant', style: TextStyle(color: ink, fontSize: 16)),
     ),
@@ -1592,13 +1562,8 @@ class _TransferAmountState extends State<TransferAmount> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Center(
-                    child: caption(
-                      'Disponible : ${formatWholeAmount(availableBalance(context).toString())},00 DZD',
-                    ),
-                  ),
-                  if (int.parse(amount) >
-                      availableBalance(context))
+                  const _PrivateBalanceLine('Disponible'),
+                  if (int.parse(amount) > availableBalance(context))
                     Semantics(
                       liveRegion: true,
                       child: const Padding(
@@ -1642,8 +1607,7 @@ class _TransferAmountState extends State<TransferAmount> {
                   FilledButton(
                     onPressed:
                         int.parse(amount) == 0 ||
-                            int.parse(amount) >
-                                availableBalance(context)
+                            int.parse(amount) > availableBalance(context)
                         ? null
                         : () => open(
                             context,

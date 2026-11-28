@@ -32,3 +32,7 @@
 ## Blockers
 - **Flutter app location and ownership**: unknown (asked the user).
 - **PAD licensing (`KI-08`)** and **evaluation data (`KI-04`)**: governance decisions pending.
+
+## Mobile cards and privacy · 2026-11-27
+
+The Accounts tab supports local demo card controls and saves one Mastercard selection per profile for completion in a branch. Account totals, payment-screen balances and demo card credentials start masked. The phone field uses the Algeria flag asset and fixed +213 prefix.

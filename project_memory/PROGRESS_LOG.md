@@ -177,6 +177,7 @@
   - In the browser: the designed app signs in, shows the server balance and history, and the payment shows "Biométrie non enrôlée".
   - Not verified: camera recording on Android/iOS (KI-24).
 
+<<<<<<< HEAD
 ## 2026-11-27 — Phase 1: Staged Biometric Pipeline + Decision Engine (DEC-018/019/020)
 - Requirements review with the user: the new PDF is the same v1.0 team plan, now with readable diagrams.
   - Decided: liveness = challenge + MiniFASNet (demo licence); selfie = best challenge frame; scores admin-only; server MRZ OCR (Tesseract); React review portal; no app PIN; build order pipeline → accounts → portal → MRZ.
@@ -197,3 +198,8 @@
   - Fixed: M1 quality WARNING → manual review restored; M2 reference PAD crop shifting; M4 strict_pad never auto-rejects on PAD.
   - Fixed: L1 alignment on the crop; L3 error codes; L5 labels.
   - All have regression tests. Final: AI 121 passed, backend 85 passed.
+=======
+### 2026-11-27 · Mobile cards and privacy
+
+Added confirmation for card lock/unlock, sign-out and saving a branch request. Regression tests cover cancellation, lock and draft restoration, balance visibility and the focused phone field. The catalogue contains BEA’s four personal and two corporate Mastercards.
+>>>>>>> 50756fc (Update BEA app and project files)

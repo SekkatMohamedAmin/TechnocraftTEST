@@ -2,6 +2,8 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../app/bea_logo.dart';
+import '../../app/private_visibility.dart';
 import '../../app/theme.dart';
 import '../../app/motion.dart';
 import '../../core/network/api_client.dart';
@@ -32,11 +34,10 @@ class WalletScreen extends StatefulWidget {
   State<WalletScreen> createState() => _WalletScreenState();
 }
 
-class _WalletScreenState extends State<WalletScreen> {
+class _WalletScreenState extends State<WalletScreen> with PrivateVisibility<WalletScreen> {
   WalletSnapshot? _wallet;
   String? _error;
   bool _loading = true;
-  bool _balanceVisible = true;
 
   @override
   void initState() {
@@ -99,63 +100,80 @@ class _WalletScreenState extends State<WalletScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
         children: [
-          _DashboardHeader(onProfile: widget.onProfile),
+          Reveal(
+            delay: const Duration(milliseconds: 30),
+            child: _DashboardHeader(onProfile: widget.onProfile),
+          ),
           const SizedBox(height: 24),
-          Text(
-            'Bonjour, ${widget.userId}',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              color: BeaColors.navy,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -.6,
-            ),
-          ),
-          const SizedBox(height: 3),
-          const Text(
-            'Bienvenue sur BEA Mobile',
-            style: TextStyle(
-              color: BeaColors.sea,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+          Reveal(
+            delay: const Duration(milliseconds: 75),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bonjour, ${widget.userId}',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: BeaColors.navy,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -.6,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Bienvenue sur BEA Mobile',
+                  style: TextStyle(
+                    color: BeaColors.sea,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 19),
-          _BalanceCard(
-            loading: _loading,
-            error: _error,
-            balance: _balanceVisible ? _money() : '••• •••,••',
-            currency: _wallet?.currency ?? 'DZD',
-            status: _wallet?.status,
-            visible: _balanceVisible,
-            onToggle: () => setState(() => _balanceVisible = !_balanceVisible),
-            onRetry: _load,
+          Reveal(
+            delay: const Duration(milliseconds: 120),
+            child: _BalanceCard(
+              loading: _loading,
+              error: _error,
+              balance: privateValuesVisible ? _money() : '••• •••,••',
+              currency: _wallet?.currency ?? 'DZD',
+              status: _wallet?.status,
+              visible: privateValuesVisible,
+              onToggle: togglePrivateValues,
+              onRetry: _load,
+            ),
           ),
           const SizedBox(height: 19),
-          Row(
-            children: [
-              Expanded(
-                child: _ActionTile(
-                  icon: Icons.qr_code_scanner,
-                  label: 'Paiements',
-                  onTap: widget.onPayments,
+          Reveal(
+            delay: const Duration(milliseconds: 165),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ActionTile(
+                    icon: Icons.qr_code_scanner,
+                    label: 'Paiements',
+                    onTap: widget.onPayments,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ActionTile(
-                  icon: Icons.verified_user_outlined,
-                  label: 'Identité',
-                  onTap: widget.onKyc,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ActionTile(
+                    icon: Icons.verified_user_outlined,
+                    label: 'Identité',
+                    onTap: widget.onKyc,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ActionTile(
-                  icon: Icons.refresh,
-                  label: 'Actualiser',
-                  onTap: _load,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ActionTile(
+                    icon: Icons.refresh,
+                    label: 'Actualiser',
+                    onTap: _load,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           Card(
@@ -210,13 +228,7 @@ class _DashboardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Image.asset(
-        'assets/bea-mark.png',
-        width: 88,
-        height: 32,
-        fit: BoxFit.contain,
-        alignment: Alignment.centerLeft,
-      ),
+      const BeaLogo(size: 44),
       const Spacer(),
       IconButton(
         tooltip: 'Profil',
@@ -277,7 +289,7 @@ class _BalanceCard extends StatelessWidget {
           right: -18,
           bottom: -30,
           child: Image.asset(
-            'assets/emblem-white.png',
+            'assets/bea-icon.png',
             width: 155,
             opacity: const AlwaysStoppedAnimation(.08),
           ),

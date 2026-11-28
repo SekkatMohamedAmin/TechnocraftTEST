@@ -171,7 +171,13 @@ class ApprovalSeal extends StatelessWidget {
       child: TweenAnimationBuilder<double>(
         duration: reduced ? Duration.zero : const Duration(milliseconds: 560),
         tween: Tween(begin: reduced ? 1 : 0, end: 1),
-        builder: (_, v, _) => CustomPaint(painter: _SealPainter(color, v)),
+        builder: (_, v, _) => Opacity(
+          opacity: Curves.easeOutCubic.transform(v),
+          child: Transform.scale(
+            scale: .84 + .16 * Curves.easeOutBack.transform(v),
+            child: CustomPaint(painter: _SealPainter(color, v)),
+          ),
+        ),
       ),
     );
   }

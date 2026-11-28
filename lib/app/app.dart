@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'bea_logo.dart';
 import '../core/network/api_client.dart';
 import '../core/network/api_exception.dart';
 import '../core/storage/token_store.dart';
@@ -296,8 +297,18 @@ class _LoadingScreen extends StatelessWidget {
   const _LoadingScreen();
 
   @override
-  Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          BeaLogo(size: 64),
+          SizedBox(height: 16),
+          CircularProgressIndicator(),
+        ],
+      ),
+    ),
+  );
 }
 
 class _BrandHeader extends StatelessWidget {
@@ -308,15 +319,7 @@ class _BrandHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: BeaColors.navy,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: const Icon(Icons.account_balance, color: Colors.white),
-      ),
+      const BeaLogo(size: 48),
       const SizedBox(width: 12),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,

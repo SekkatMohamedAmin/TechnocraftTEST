@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../app/bea_logo.dart';
 import '../../app/theme.dart';
 import '../../app/motion.dart';
 import '../../core/network/api_client.dart';
@@ -310,7 +311,7 @@ class _KycBrand extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerLeft,
-    child: Image.asset('assets/bea-lockup.png', height: 32),
+    child: const BeaLogo(size: 44),
   );
 }
 

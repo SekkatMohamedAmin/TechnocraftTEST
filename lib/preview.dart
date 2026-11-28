@@ -177,7 +177,7 @@ class _DemoPreviewState extends State<DemoPreview> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Image.asset('assets/bea-lockup.png', width: 270),
+                      const BeaLogo(size: 84),
                       const SizedBox(height: 32),
                       heading('Votre banque, plus proche de vous', size: 30),
                       const SizedBox(height: 12),

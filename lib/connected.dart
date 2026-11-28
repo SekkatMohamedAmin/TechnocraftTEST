@@ -226,93 +226,6 @@ const _honestLiveness =
     'validé). Ne protège pas '
     'contre toutes les attaques (vidéo rejouée, masques).';
 
-class _ConnectedSignIn extends StatefulWidget {
-  const _ConnectedSignIn();
-  @override
-  State<_ConnectedSignIn> createState() => _ConnectedSignInState();
-}
-
-class _ConnectedSignInState extends State<_ConnectedSignIn> {
-  bool busy = false;
-  String? error;
-
-  Future<void> signIn() async {
-    final live = _Live.read(context)!;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await live.bank.signIn();
-      live.sessionExpired = false;
-      unawaited(live.refresh());
-      if (mounted) enterBank(context);
-    } on ApiException catch (e) {
-      if (mounted) setState(() => error = e.message);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final live = _Live.of(context)!;
-    return Scaffold(
-      appBar: AppBar(
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 24),
-            child: Image.asset('assets/bea-mark.png', height: 24),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-          children: [
-            Center(child: roundIcon(Icons.developer_mode_outlined)),
-            const SizedBox(height: 17),
-            Center(child: heading('Connexion de démonstration')),
-            const SizedBox(height: 9),
-            caption(
-              'Serveur de développement · utilisateur ${live.bank.userLabel}. '
-              'Ce n’est ni un code secret ni une authentification biométrique : '
-              'le serveur délivre un jeton de développement de courte durée.',
-            ),
-            if (live.sessionExpired) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Votre session a expiré. Reconnectez-vous.',
-                style: TextStyle(color: Color(0xffa73539)),
-              ),
-            ],
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  error!,
-                  style: const TextStyle(color: Color(0xffa73539)),
-                ),
-              ),
-            ],
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: busy ? null : signIn,
-              child: Text(
-                busy
-                    ? 'Connexion…'
-                    : 'Connexion de démonstration (serveur de développement)',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 enum _BioPhase { intro, working, retry, rejected, review, failed }
 
 class _ConnectedBiometric extends StatefulWidget {
@@ -448,6 +361,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
     child: Scaffold(
       backgroundColor: paper,
       appBar: AppBar(
+        actions: const [beaHeaderLogo],
         centerTitle: true,
         automaticallyImplyLeading: phase != _BioPhase.working,
         title: const Text(
@@ -559,29 +473,17 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
   );
 }
 
-Future<void> _explainNotEnrolled(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (dialog) => AlertDialog(
-    title: const Text('Biométrie non enrôlée'),
-    content: const Text(
-      'Chaque paiement est confirmé par un défi vidéo comparé au visage enregistré '
-      'lors de l’ouverture de compte. Aucun visage n’est encore enrôlé pour ce compte.',
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(dialog),
-        child: const Text('Annuler'),
-      ),
-      TextButton(
-        onPressed: () {
-          Navigator.pop(dialog);
-          open(context, const AccountOpening());
-        },
-        child: const Text('Ouvrir un compte'),
-      ),
-    ],
-  ),
-);
+Future<void> _explainNotEnrolled(BuildContext context) async {
+  final start = await bankPrompt(
+    context,
+    title: 'Biométrie non enrôlée',
+    body:
+        'Enregistrez votre visage lors de l’ouverture de compte pour pouvoir confirmer vos paiements par un défi vidéo.',
+    action: 'Ouvrir un compte',
+    icon: Icons.face_retouching_natural,
+  );
+  if (start && context.mounted) await open(context, const AccountOpening());
+}
 
 /// Payment step-up (API §8.3–8.5): fresh head-turn challenge → server
 /// decision → authorize the SAME amount/currency/recipient. Returns the

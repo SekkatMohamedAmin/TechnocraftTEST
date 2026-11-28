@@ -51,3 +51,7 @@ Source of truth: [src/TECHNOCRAFT ENSIA × BEA.pdf](../src/TECHNOCRAFT%20ENSIA%2
 | ID | Requirement | Source | Priority | Planned component | Status | Evidence |
 |---|---|---|---|---|---|---|
 | REQ-P2-01 | Offline payment, advanced fraud detection, advanced OCR, advanced document authenticity, complex microservices, MLflow/DVC, large-scale vector search, sophisticated risk engine | PDF (Team Plan, Sec 25, 26) | P2 | Deferred | NOT_STARTED | — |
+
+## Mobile UX requested on 2026-11-27
+
+The account-opening phone prefix, initially masked balances and card details, confirmation of demo card blocking and local preparation of card requests are covered by `test/widget_test.dart`, `test/card_management_test.dart`, and the connected wallet tests.

@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-/// Corner guides used by the simulated camera previews.
+/// Corner guides used around document previews.
 class ScanFrame extends CustomPainter {
   const ScanFrame(this.color, {this.radius = 14, this.arm = 38});
   final Color color;
@@ -46,22 +46,33 @@ class DocumentCapture extends StatelessWidget {
   final ValueChanged<bool> onSelect;
   @override
   Widget build(BuildContext context) {
-    final back = captures > 0 && !passport;
     final complete = captures >= (passport ? 1 : 2);
+    final sampleAsset = passport
+        ? 'assets/passport_sample.png'
+        : captures > 0
+        ? 'assets/id_verso_sample.png'
+        : 'assets/id_recto_sample.png';
+    final currentSide = passport
+        ? 'PAGE IDENTITÉ'
+        : captures > 0
+        ? 'VERSO'
+        : 'RECTO';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         heading(
           complete
-              ? 'Document capturé'
+              ? 'Document prêt à vérifier'
               : passport
-              ? 'Photographiez votre passeport'
-              : 'Scannez le ${back ? "verso" : "recto"} de votre pièce',
+              ? 'Scannez votre passeport'
+              : 'Scannez votre carte d’identité',
           size: 22,
         ),
         const SizedBox(height: 8),
         caption(
-          'Photographiez le document entier, puis vérifiez sa lisibilité.',
+          passport
+              ? 'Capturez la page avec votre photo et les lignes de lecture en bas.'
+              : 'Capturez le recto puis le verso de votre carte, en direct dans l’app.',
         ),
         const SizedBox(height: 16),
         Container(
@@ -102,125 +113,85 @@ class DocumentCapture extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            gradient: const LinearGradient(
-              colors: [navy, Color(0xff091f39)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
+            color: navy,
+            borderRadius: BorderRadius.circular(22),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                back ? 'VERSO' : 'RECTO',
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
-                  letterSpacing: 1.3,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.document_scanner_outlined,
+                    color: teal,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      passport
+                          ? 'PASSEPORT ALGÉRIEN'
+                          : 'CARTE NATIONALE D’IDENTITÉ',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        letterSpacing: .7,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    complete ? 'TERMINÉ' : currentSide,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      letterSpacing: .8,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 18),
               CustomPaint(
-                foregroundPainter: const ScanFrame(teal, arm: 28),
+                foregroundPainter: const ScanFrame(teal, arm: 26),
                 child: Padding(
                   padding: const EdgeInsets.all(10),
                   child: AspectRatio(
                     aspectRatio: 1.586,
                     child: Container(
-                      padding: const EdgeInsets.all(15),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(15),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xffedf2ea), Color(0xffdce8ea)],
-                        ),
+                        color: const Color(0xffeaf0eb),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(color: Colors.white24),
                       ),
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            right: -16,
-                            bottom: -10,
-                            child: Image.asset(
-                              'assets/emblem.png',
-                              height: 108,
-                              opacity: const AlwaysStoppedAnimation(.07),
-                            ),
-                          ),
-                          Column(
-                            children: [
-                              const FittedBox(
-                                child: Text(
-                                  'RÉPUBLIQUE ALGÉRIENNE DÉMOCRATIQUE ET POPULAIRE',
-                                  style: TextStyle(
-                                    fontSize: 6,
-                                    letterSpacing: .6,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                passport
-                                    ? 'PASSEPORT'
-                                    : 'CARTE NATIONALE D’IDENTITÉ',
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: .7,
-                                ),
-                              ),
-                              const SizedBox(height: 9),
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    if (!back)
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(5),
-                                        child: Image.asset(
-                                          'assets/face.jpg',
-                                          width: 62,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          back
-                                              ? 'ADRESSE\nALGER\n\nNATIONALITÉ\nALGÉRIENNE'
-                                              : 'NOM\nBENALI\nPRÉNOM\nAHMED\nDATE DE NAISSANCE\n12.03.1992\nN° DE LA CARTE\n109283746',
-                                          style: const TextStyle(
-                                            fontSize: 8,
-                                            height: 1.2,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Align(
-                                      alignment: Alignment.topRight,
-                                      child: Container(
-                                        width: 26,
-                                        height: 21,
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xffd8ba67),
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset(
+                          sampleAsset,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.high,
+                          semanticLabel: passport
+                              ? 'Exemple de page d’identité de passeport'
+                              : captures > 0
+                              ? 'Exemple du verso de la carte d’identité'
+                              : 'Exemple du recto de la carte d’identité',
+                        ),
                       ),
                     ),
                   ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                passport
+                    ? 'Placez la page d’identité du passeport dans le cadre.'
+                    : 'Les deux côtés de la carte sont requis : recto et verso.',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  height: 1.35,
                 ),
               ),
             ],
@@ -230,7 +201,7 @@ class DocumentCapture extends StatelessWidget {
         Row(
           children: [
             for (final (idx, label) in [
-              (0, 'Recto'),
+              (0, passport ? 'Page identité' : 'Recto'),
               if (!passport) (1, 'Verso'),
             ])
               Expanded(
@@ -319,6 +290,7 @@ class BiometricVerification extends StatelessWidget {
   Widget selfie(BuildContext context) => Scaffold(
     backgroundColor: paper,
     appBar: AppBar(
+      actions: const [beaHeaderLogo],
       centerTitle: true,
       title: const Text(
         'Vérification biométrique',
@@ -388,61 +360,6 @@ class BiometricVerification extends StatelessWidget {
   );
 }
 
-Future<void> showBiometricSignIn(BuildContext context, bool failed) =>
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _FacePrompt(failed: failed),
-    );
-
-class _FacePrompt extends StatefulWidget {
-  const _FacePrompt({required this.failed});
-  final bool failed;
-  @override
-  State<_FacePrompt> createState() => _FacePromptState();
-}
-
-class _FacePromptState extends State<_FacePrompt> {
-  late final Timer timer;
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer(const Duration(milliseconds: 850), () {
-      if (mounted) Navigator.pop(context);
-    });
-  }
-
-  @override
-  void dispose() {
-    timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    child: Dialog(
-      child: Padding(
-        padding: const EdgeInsets.all(26),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            roundIcon(Icons.face_retouching_natural),
-            const SizedBox(height: 12),
-            heading('Face ID', size: 20),
-            const SizedBox(height: 6),
-            caption(
-              widget.failed
-                  ? 'Reconnaissance refusée'
-                  : 'Reconnaissance en cours…',
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 class AccountReady extends StatelessWidget {
   const AccountReady({super.key, this.dossierId, this.enrolled = false});
 
@@ -459,7 +376,10 @@ class AccountReady extends StatelessWidget {
             Expanded(
               child: ListView(
                 children: [
-                  const SizedBox(height: 30),
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: BeaLogo(size: 36),
+                  ),
                   Center(
                     child: Container(
                       padding: const EdgeInsets.all(20),
@@ -504,11 +424,13 @@ class AccountReady extends StatelessWidget {
                         ),
                         const SizedBox(height: 14),
                         if (dossierId != null)
-                          caption('Portefeuille simulé · serveur de développement')
+                          caption(
+                            'Portefeuille simulé · serveur de développement',
+                          )
                         else ...[
                           heading('Ahmed Benali', size: 18),
                           const SizedBox(height: 8),
-                          caption('RIB 002 00012 0001234567 89'),
+                          caption('RIP 002 00012 0001234567 89'),
                           caption('Agence Alger — Didouche Mourad'),
                         ],
                       ],

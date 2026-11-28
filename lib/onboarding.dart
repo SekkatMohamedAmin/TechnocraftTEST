@@ -77,10 +77,8 @@ class _IntroState extends State<Intro> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconArrival(
-                      child: Image.asset('assets/bea-lockup.png', height: 36),
-                    ),
-                    const SizedBox(height: 40),
+                    const IconArrival(child: BeaLogo(size: 64)),
+                    const SizedBox(height: 12),
                     Reveal(
                       delay: const Duration(milliseconds: 55),
                       child: ConstrainedBox(
@@ -138,51 +136,6 @@ class _IntroState extends State<Intro> {
                       ),
                       child: Column(
                         children: [
-                          IntrinsicHeight(
-                            child: Row(
-                              children: [
-                                for (final (i, asset, label) in const [
-                                  (0, 'security', 'Sécurité\nrenforcée'),
-                                  (1, 'instant', 'Accès\ninstantané'),
-                                  (2, 'payments', 'Paiements\nsimplifiés'),
-                                ]) ...[
-                                  if (i > 0)
-                                    const VerticalDivider(
-                                      width: 1,
-                                      thickness: 1,
-                                      color: Color(0x26ffffff),
-                                    ),
-                                  Expanded(
-                                    child: Column(
-                                      children: [
-                                        SvgPicture.asset(
-                                          'assets/icons/$asset.svg',
-                                          width: 28,
-                                          height: 28,
-                                          colorFilter: const ColorFilter.mode(
-                                            Color(0xff58d5ef),
-                                            BlendMode.srcIn,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Text(
-                                          label,
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 12.5,
-                                            height: 1.25,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 28),
                           FilledButton(
                             style: FilledButton.styleFrom(
                               backgroundColor: Colors.white,
@@ -221,7 +174,9 @@ class _IntroState extends State<Intro> {
                             width: double.infinity,
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xff8fe3f5),
+                                foregroundColor: Colors.white,
+                                backgroundColor: Colors.transparent,
+                                shape: const StadiumBorder(),
                                 side: const BorderSide(
                                   color: Color(0x8cffffff),
                                 ),
@@ -294,6 +249,7 @@ class _IntroState extends State<Intro> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           BackButton(onPressed: () => setState(() => step--)),
+                          const BeaLogo(size: 36),
                           TextButton(
                             onPressed:
                                 widget.onStart ??
@@ -341,7 +297,7 @@ class _IntroState extends State<Intro> {
                         heading(
                           step == 1
                               ? 'Une expérience bancaire complète'
-                              : 'Ouvrez votre compte en quelques minutes',
+                              : 'Ouvrez votre compte en toute simplicité',
                           size: 28,
                         ),
                         const SizedBox(height: 12),
@@ -350,7 +306,7 @@ class _IntroState extends State<Intro> {
                           child: Text(
                             step == 1
                                 ? 'Gérez vos comptes, effectuez vos paiements et vos virements en toute sécurité, où que vous soyez.'
-                                : 'Une vérification d’identité biométrique, chiffrée et conforme, sans vous déplacer en agence.',
+                                : 'Photographiez votre pièce d’identité et suivez les étapes du selfie guidé. Tout se fait depuis l’application.',
                             style: const TextStyle(
                               fontSize: 15,
                               height: 1.625,
@@ -410,10 +366,7 @@ class _IntroState extends State<Intro> {
             child: panel(
               const Align(
                 alignment: Alignment.topLeft,
-                child: Text(
-                  'BEA',
-                  style: TextStyle(color: navy, fontWeight: FontWeight.w800),
-                ),
+                child: BeaLogo(size: 32),
               ),
             ),
           ),
@@ -473,43 +426,63 @@ class _IntroState extends State<Intro> {
     padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 11),
   );
 
-  Widget identityIllustration() => Stack(
-    alignment: Alignment.center,
+  Widget identityIllustration() => Column(
+    mainAxisAlignment: MainAxisAlignment.center,
     children: [
-      Transform.translate(
-        offset: const Offset(0, 6),
-        child: Container(
-          width: 230,
-          height: 280,
-          decoration: BoxDecoration(
-            shape: BoxShape.rectangle,
-            borderRadius: BorderRadius.circular(160),
-            border: Border.all(color: teal, width: 2),
+      Container(
+        width: 194,
+        height: 226,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(120),
+          border: Border.all(color: teal, width: 2),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(110),
+          child: Image.asset(
+            'assets/face.jpg',
+            width: 180,
+            height: 212,
+            fit: BoxFit.cover,
           ),
         ),
       ),
-      ClipOval(
-        child: Image.asset(
-          'assets/face.jpg',
-          width: 210,
-          height: 270,
-          fit: BoxFit.cover,
-        ),
-      ),
-      Positioned(
-        left: 4,
-        top: 65,
-        child: pill(Icons.check, 'Pièce d’identité'),
-      ),
-      Positioned(
-        right: 0,
-        top: 145,
-        child: pill(Icons.check, 'Selfie & vivacité'),
-      ),
-      Positioned(
-        left: 18,
-        bottom: 54,
-        child: pill(Icons.check, 'Données chiffrées'),
+      const SizedBox(height: 14),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final label in const [
+            'Pièce d’identité',
+            'Selfie & vivacité',
+            'Données chiffrées',
+          ])
+            Expanded(
+              child: Column(
+                children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: const BoxDecoration(
+                      color: Color(0xffe6f5ef),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.check, size: 16, color: green),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     ],
   );
@@ -539,23 +512,234 @@ class SignIn extends StatefulWidget {
 }
 
 class _SignInState extends State<SignIn> {
+  final DeviceUnlockStore _deviceUnlock = DeviceUnlockStore();
   String pin = '';
-  bool visible = false;
+  String? _pendingPin;
+  String? _error;
+  bool _loading = true;
+  bool _working = false;
+  bool _pinConfigured = false;
+  bool _biometricsAvailable = false;
+  bool _biometricsEnabled = false;
+  bool _offerBiometrics = false;
+
   @override
-  Widget build(BuildContext context) => _Live.of(context) != null
-      // The backend only offers a development login: no PIN, no Face ID.
-      ? const _ConnectedSignIn()
+  void initState() {
+    super.initState();
+    _loadDeviceUnlock();
+  }
+
+  Future<void> _loadDeviceUnlock() async {
+    try {
+      final configured = await _deviceUnlock.hasPin;
+      final available = await _deviceUnlock.canUseBiometrics();
+      final enabled =
+          configured && available && await _deviceUnlock.biometricsEnabled;
+      if (!mounted) return;
+      setState(() {
+        _pinConfigured = configured;
+        _biometricsAvailable = available;
+        _biometricsEnabled = enabled;
+        _loading = false;
+      });
+      if (enabled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _authenticateBiometrics();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Le déverrouillage sécurisé est indisponible.';
+        });
+      }
+    }
+  }
+
+  void _addDigit(String digit) {
+    if (_working || pin.length >= 6) return;
+    final next = pin + digit;
+    setState(() {
+      pin = next;
+      _error = null;
+    });
+    if (next.length == 6) _submitPin(next);
+  }
+
+  Future<void> _submitPin(String entered) async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    var signIn = false;
+    try {
+      if (!_pinConfigured) {
+        if (_pendingPin == null) {
+          setState(() {
+            _pendingPin = entered;
+            pin = '';
+            _error = null;
+          });
+          return;
+        }
+        if (_pendingPin != entered) {
+          setState(() {
+            _pendingPin = null;
+            pin = '';
+            _error = 'Les codes ne correspondent pas. Recommencez.';
+          });
+          return;
+        }
+        await _deviceUnlock.savePin(entered);
+        setState(() {
+          _pinConfigured = true;
+          _pendingPin = null;
+          pin = '';
+          _offerBiometrics = _biometricsAvailable;
+        });
+        signIn = !_biometricsAvailable;
+      } else {
+        final result = await _deviceUnlock.verifyPin(entered);
+        if (result == AppPinCheck.accepted) {
+          signIn = true;
+        } else {
+          setState(() {
+            pin = '';
+            _error = result == AppPinCheck.locked
+                ? 'Trop de tentatives. Attendez 30 secondes ou utilisez la biométrie.'
+                : 'Code incorrect. Réessayez.';
+          });
+        }
+      }
+    } on ArgumentError {
+      setState(() {
+        _pendingPin = null;
+        pin = '';
+        _error = 'Choisissez un code moins prévisible.';
+      });
+    } catch (_) {
+      setState(() {
+        pin = '';
+        _error = 'Impossible d’enregistrer ou de vérifier le code.';
+      });
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+    if (signIn && mounted) await _completeSignIn();
+  }
+
+  Future<void> _authenticateBiometrics() async {
+    if (_working || !_pinConfigured || !_biometricsAvailable) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    var authenticated = false;
+    try {
+      authenticated = await _deviceUnlock.authenticateBiometrics();
+      if (authenticated) {
+        await _deviceUnlock.clearPinFailures();
+        if (!_biometricsEnabled) await _deviceUnlock.enableBiometrics();
+      }
+    } catch (_) {
+      authenticated = false;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _working = false;
+          if (authenticated) {
+            _biometricsEnabled = true;
+            _offerBiometrics = false;
+          } else {
+            _error = 'Biométrie non confirmée. Utilisez votre code PIN.';
+          }
+        });
+      }
+    }
+    if (authenticated && mounted) await _completeSignIn();
+  }
+
+  Future<void> _continueWithPin() async {
+    if (_working) return;
+    setState(() => _offerBiometrics = false);
+    await _completeSignIn();
+  }
+
+  Future<void> _completeSignIn() async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final live = _Live.of(context);
+      if (live != null) {
+        await live.bank.signIn();
+        live.sessionExpired = false;
+        unawaited(live.refresh());
+      }
+      if (mounted) enterBank(context);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Connexion impossible. Réessayez.');
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _loading
+      ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+      : _offerBiometrics
+      ? biometricSetup(context)
       : pinPad(context);
 
-  Widget pinPad(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 24),
-          child: Image.asset('assets/bea-mark.png', height: 24),
+  Widget biometricSetup(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: const [beaHeaderLogo]),
+    body: SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const IconArrival(
+                child: Icon(Icons.fingerprint, size: 52, color: navy),
+              ),
+              const SizedBox(height: 18),
+              heading('Déverrouillez plus vite', size: 24),
+              const SizedBox(height: 10),
+              caption(
+                'Activez Face ID ou l’empreinte de ce téléphone. Votre code PIN restera disponible.',
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _working ? null : _authenticateBiometrics,
+                icon: const Icon(Icons.fingerprint),
+                label: const Text('Activer Face ID / empreinte'),
+              ),
+              TextButton(
+                onPressed: _working ? null : _continueWithPin,
+                child: const Text('Continuer avec le code PIN'),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, textAlign: TextAlign.center),
+              ],
+            ],
+          ),
         ),
-      ],
+      ),
     ),
+  );
+
+  Widget pinPad(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: const [beaHeaderLogo]),
     body: SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
@@ -598,9 +782,30 @@ class _SignInState extends State<SignIn> {
                       ],
                     ),
                     const SizedBox(height: 17),
-                    heading('Bon retour, Ahmed'),
+                    heading(
+                      !_pinConfigured
+                          ? (_pendingPin == null
+                                ? 'Créez votre code BEA'
+                                : 'Confirmez votre code')
+                          : 'Bon retour, Ahmed',
+                    ),
                     const SizedBox(height: 9),
-                    caption('Démo · Saisissez six chiffres fictifs'),
+                    caption(
+                      !_pinConfigured
+                          ? (_pendingPin == null
+                                ? 'Choisissez un code PIN à 6 chiffres pour ce téléphone.'
+                                : 'Saisissez-le à nouveau pour confirmer.')
+                          : 'Saisissez votre code PIN pour déverrouiller l’application.',
+                    ),
+                    if (_Live.of(context)?.sessionExpired == true)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Votre session a expiré. Déverrouillez-vous pour vous reconnecter.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xffa73539)),
+                        ),
+                      ),
                     const SizedBox(height: 22),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -617,67 +822,59 @@ class _SignInState extends State<SignIn> {
                                       scale: index < pin.length ? 1.15 : 1,
                                       duration: motionDuration(context),
                                       curve: Curves.easeOutBack,
-                                      child: index < pin.length && visible
-                                          ? Text(
-                                              pin[index],
-                                              textAlign: TextAlign.center,
-                                            )
-                                          : Icon(
-                                              index < pin.length
-                                                  ? Icons.circle
-                                                  : Icons.circle_outlined,
-                                              size: 12,
-                                              color: navy,
-                                            ),
+                                      child: Icon(
+                                        index < pin.length
+                                            ? Icons.circle
+                                            : Icons.circle_outlined,
+                                        size: 12,
+                                        color: navy,
+                                      ),
                                     ),
                                   ),
                               ],
                             ),
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => setState(() => visible = !visible),
-                          tooltip: visible
-                              ? 'Masquer le code'
-                              : 'Afficher le code',
-                          icon: Icon(
-                            visible
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 18,
-                          ),
-                        ),
                       ],
                     ),
-                    TextButton(
-                      onPressed: () => info(
-                        context,
-                        'Code secret oublié ?',
-                        'Dans cette démonstration, utilisez six chiffres de votre choix.',
+                    if (_pinConfigured &&
+                        _biometricsAvailable &&
+                        !_biometricsEnabled)
+                      TextButton.icon(
+                        onPressed: _working ? null : _authenticateBiometrics,
+                        icon: const Icon(Icons.fingerprint, size: 18),
+                        label: const Text('Activer Face ID / empreinte'),
                       ),
-                      child: const Text('Code secret oublié ?'),
-                    ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xffa73539)),
+                        ),
+                      ),
+                    if (_Live.of(context) != null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Connexion au serveur de démonstration après déverrouillage.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted, fontSize: 11),
+                        ),
+                      ),
                   ],
                 ),
                 NumberPad(
-                  onDigit: (digit) {
-                    if (pin.length >= 6) return;
-                    setState(() => pin += digit);
-                    if (pin.length == 6) enterBank(context);
-                  },
+                  onDigit: _addDigit,
                   onDelete: () {
-                    if (pin.isNotEmpty) {
+                    if (!_working && pin.isNotEmpty) {
                       setState(() => pin = pin.substring(0, pin.length - 1));
                     }
                   },
-                  onBiometric: () async {
-                    final failed = _DemoCases.enabled(
-                      context,
-                      DemoCase.biometric,
-                    );
-                    await showBiometricSignIn(context, failed);
-                    if (context.mounted && !failed) enterBank(context);
-                  },
+                  onBiometric: _biometricsEnabled && !_offerBiometrics
+                      ? _authenticateBiometrics
+                      : null,
                 ),
               ],
             ),
@@ -721,7 +918,7 @@ class _AccountOpeningState extends State<AccountOpening> {
 
   Widget field(
     String label, {
-    String? prefix,
+    Widget? prefixIcon,
     TextInputType? keyboard,
     String? example,
     bool Function(String)? valid,
@@ -738,7 +935,12 @@ class _AccountOpeningState extends State<AccountOpening> {
         TextFormField(
           initialValue: example,
           decoration: InputDecoration(
-            prefixText: prefix,
+            prefixIcon: prefixIcon,
+            prefixIconConstraints: const BoxConstraints(minHeight: 40),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: navy, width: 1.5),
+            ),
             fillColor: Colors.white,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
@@ -770,7 +972,9 @@ class _AccountOpeningState extends State<AccountOpening> {
   Future<bool> upload(_Live live, Uint8List photo) async {
     final type = imageContentType(photo);
     if (type == null) {
-      setState(() => uploadError = 'Format photo non pris en charge (JPEG ou PNG).');
+      setState(
+        () => uploadError = 'Format photo non pris en charge (JPEG ou PNG).',
+      );
       return false;
     }
     setState(() {
@@ -785,7 +989,8 @@ class _AccountOpeningState extends State<AccountOpening> {
           throw const ApiException(
             statusCode: 410,
             code: 'SESSION_EXPIRED',
-            message: 'Le dossier n’est plus modifiable. Recommencez par le recto.',
+            message:
+                'Le dossier n’est plus modifiable. Recommencez par le recto.',
           );
         }
         session = await live.bank.createKycSession();
@@ -870,6 +1075,7 @@ class _AccountOpeningState extends State<AccountOpening> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: const [beaHeaderLogo],
       title: Text(
         step == 2 ? 'Vérification d’identité' : 'Ouverture de compte',
         style: const TextStyle(
@@ -960,7 +1166,45 @@ class _AccountOpeningState extends State<AccountOpening> {
                             ),
                             field(
                               'Numéro de mobile',
-                              prefix: '🇩🇿   +213   ',
+                              prefixIcon: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Semantics(
+                                      label: 'Algérie',
+                                      image: true,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(3),
+                                        child: SvgPicture.asset(
+                                          'assets/icons/algeria.svg',
+                                          width: 24,
+                                          height: 16,
+                                          excludeFromSemantics: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    const Text(
+                                      '+213',
+                                      style: TextStyle(
+                                        color: ink,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const SizedBox(
+                                      height: 20,
+                                      child: VerticalDivider(
+                                        width: 1,
+                                        color: Color(0xffd3dfe9),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                               example: '661 23 45 45',
                               keyboard: TextInputType.phone,
                               valid: (s) => RegExp(
@@ -1125,9 +1369,7 @@ class _AccountOpeningState extends State<AccountOpening> {
                                             : null,
                                         from: const Offset(0, 5),
                                         child: Text(
-                                          index < code.text.length
-                                              ? code.text[index]
-                                              : '·',
+                                          index < code.text.length ? '•' : '·',
                                           style: TextStyle(
                                             fontSize: 23,
                                             fontWeight: FontWeight.w700,
@@ -1146,6 +1388,7 @@ class _AccountOpeningState extends State<AccountOpening> {
                             child: TextField(
                               controller: code,
                               focusNode: codeFocus,
+                              obscureText: true,
                               onTap: () => setState(() {}),
                               autofillHints: const [AutofillHints.oneTimeCode],
                               style: const TextStyle(color: Colors.transparent),
@@ -1210,8 +1453,7 @@ class _AccountOpeningState extends State<AccountOpening> {
               ),
             ),
             FilledButton(
-              onPressed:
-                  [terms, code.text == '123456', !uploading, true][step]
+              onPressed: [terms, code.text == '123456', !uploading, true][step]
                   ? advance
                   : null,
               child: Text(

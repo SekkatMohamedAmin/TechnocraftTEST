@@ -5,6 +5,7 @@ import 'package:camera/camera.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../app/bea_logo.dart';
 import '../../core/bank/bank_backend.dart';
 import '../../core/bank/challenge_directions.dart';
 import '../../core/camera/release_capture.dart';
@@ -272,6 +273,7 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
       child: Scaffold(
         backgroundColor: const Color(0xff0b2340),
         appBar: AppBar(
+          actions: const [beaHeaderLogo],
           backgroundColor: const Color(0xff0b2340),
           foregroundColor: Colors.white,
           centerTitle: true,

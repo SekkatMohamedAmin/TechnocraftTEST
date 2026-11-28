@@ -76,6 +76,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Réessayer'));
     await tester.pumpAndSettle();
+    expect(find.text('1 234,50 DZD', findRichText: true), findsNothing);
+    await tester.tap(find.byTooltip('Afficher le solde'));
+    await tester.pumpAndSettle();
     expect(find.text('1 234,50 DZD', findRichText: true), findsOneWidget);
   });
 

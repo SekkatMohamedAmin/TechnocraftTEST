@@ -143,6 +143,7 @@
   - Uploaded ID images are real personal biometric data: use synthetic or consented documents only.
 - **Alternatives Considered**: reusing the KYC session for one payment right after onboarding (rejected: only one payment per onboarding); keeping fixture documents (rejected by the user).
 
+<<<<<<< HEAD
 ## DEC-018 — MiniFASNet Passive Anti-Spoofing Accepted for Demo Use Only
 - **Date**: 2026-11-27
 - **Status**: ACCEPTED (user decision; partially supersedes the KI-08 HOLD in docs/LIVENESS_RESEARCH.md §7 for the hackathon demo only)
@@ -207,3 +208,8 @@
   - iOS-first, with the OS camera-permission flow (`permission_handler`) and an iOS privacy manifest.
   - The backend URL comes from per-environment `--dart-define-from-file` configs; release builds require HTTPS.
 - **Build order**: pipeline (done) → accounts/login → review portal → MRZ.
+=======
+### Mobile card requests · 2026-11-27
+
+The mobile app saves the selected Mastercard on the device for a branch visit. Card controls apply to the demo card. Both use the existing secure storage, scoped by app mode and development identity. Visibility choices last only for the current visit and reset when the app loses focus. BEA lists six card products and requires branch subscription. [BEA Mastercard](https://bea.dz/mastercard)
+>>>>>>> 50756fc (Update BEA app and project files)

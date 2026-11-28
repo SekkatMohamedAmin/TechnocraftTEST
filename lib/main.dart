@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart'
     show
         kIsWeb,
@@ -10,16 +11,20 @@ import 'package:flutter/foundation.dart'
         LicenseEntryWithLineBreaks;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:image_picker/image_picker.dart'
-    show ImagePicker, ImageSource, CameraDevice;
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:file_saver/file_saver.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:pdf/widgets.dart' as pdf;
 import 'package:pdf/pdf.dart' show PdfColor;
 import 'dart:async';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'dart:math' as math;
 
+import 'app/bea_logo.dart';
+import 'app/private_visibility.dart';
 import 'core/camera/release_capture.dart';
+import 'core/storage/device_unlock_store.dart';
 import 'app/motion.dart';
 import 'core/bank/api_bank_backend.dart';
 import 'core/bank/bank_backend.dart';
@@ -31,6 +36,8 @@ import 'features/liveness/challenge_recorder.dart';
 
 part 'onboarding.dart';
 part 'banking.dart';
+part 'platinum_card.dart';
+part 'cards.dart';
 part 'verification.dart';
 part 'payments.dart';
 part 'preview.dart';
@@ -301,20 +308,127 @@ Widget portrait(double radius) => CircleAvatar(
 void message(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-Future<void> info(BuildContext context, String title, String body) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fermer'),
+Future<bool> bankPrompt(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String action,
+  IconData icon = Icons.info_outline_rounded,
+  bool cancel = true,
+  bool caution = false,
+}) async {
+  final accent = caution ? const Color(0xff9b3c28) : navy;
+  return await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 20,
           ),
-        ],
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                backgroundColor: accent.withValues(alpha: .09),
+                foregroundColor: accent,
+                child: Icon(icon),
+              ),
+              const SizedBox(height: 18),
+              heading(title, size: 22),
+            ],
+          ),
+          contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
+          content: caption(body),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          actions: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: Text(action),
+                ),
+                if (cancel)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: const Text('Annuler'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
+Future<void> info(BuildContext context, String title, String body) async {
+  await bankPrompt(
+    context,
+    title: title,
+    body: body,
+    action: 'Fermer',
+    cancel: false,
+  );
+}
+
+class _PrivateBalanceLine extends StatefulWidget {
+  const _PrivateBalanceLine(this.label);
+  final String label;
+
+  @override
+  State<_PrivateBalanceLine> createState() => _PrivateBalanceLineState();
+}
+
+class _PrivateBalanceLineState extends State<_PrivateBalanceLine>
+    with PrivateVisibility<_PrivateBalanceLine> {
+  String amount(BuildContext context) {
+    if (!privateValuesVisible) return '••••••••';
+    final connected = _Live.of(context);
+    if (connected == null) {
+      return '${formatWholeAmount(_DemoWalletScope.of(context).available.toString())},00 DZD';
+    }
+    final wallet = connected.wallet;
+    return wallet == null
+        ? '—'
+        : '${formatDecimalAmount(wallet.balance)} ${wallet.currency}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Flexible(
+        child: Text(
+          '${widget.label}  ${amount(context)}',
+          style: const TextStyle(color: muted, fontSize: 13),
+        ),
       ),
-    );
+      IconButton(
+        onPressed: togglePrivateValues,
+        tooltip: privateValuesVisible
+            ? 'Masquer le solde'
+            : 'Afficher le solde',
+        icon: Icon(
+          privateValuesVisible
+              ? Icons.visibility_off_outlined
+              : Icons.visibility_outlined,
+          size: 18,
+        ),
+      ),
+    ],
+  );
+}
 
 class NumberPad extends StatelessWidget {
   const NumberPad({
@@ -349,7 +463,7 @@ class NumberPad extends StatelessWidget {
                             ? const SizedBox.shrink()
                             : IconButton(
                                 onPressed: onBiometric,
-                                tooltip: 'Se connecter avec Face ID',
+                                tooltip: 'Utiliser Face ID ou empreinte',
                                 icon: const Icon(
                                   Icons.face_retouching_natural,
                                   color: navy,
@@ -379,200 +493,4 @@ class NumberPad extends StatelessWidget {
         ),
     ],
   );
-}
-
-class PlatinumCard extends StatelessWidget {
-  const PlatinumCard({super.key});
-
-  @override
-  Widget build(BuildContext context) => _CardTilt(
-    child: AspectRatio(
-      aspectRatio: 1.586,
-      child: Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(23),
-          gradient: const LinearGradient(
-            colors: [Color(0xff0b4f90), navy, Color(0xff03244a)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x44183964),
-              blurRadius: 22,
-              offset: Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -30,
-              bottom: -30,
-              child: Image.asset(
-                'assets/emblem-white.png',
-                width: 152,
-                opacity: const AlwaysStoppedAnimation(.07),
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    ColorFiltered(
-                      colorFilter: const ColorFilter.mode(
-                        Colors.white,
-                        BlendMode.srcIn,
-                      ),
-                      child: Image.asset(
-                        'assets/bea-mark.png',
-                        width: 70,
-                        height: 26,
-                      ),
-                    ),
-                    const Text(
-                      'P L A T I N U M',
-                      style: TextStyle(color: Colors.white70, fontSize: 10),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Container(
-                      width: 39,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        gradient: const LinearGradient(
-                          colors: [
-                            Color(0xffc99840),
-                            Color(0xfff4db9b),
-                            Color(0xffd6af67),
-                          ],
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          VerticalDivider(color: Colors.black26, width: 1),
-                          VerticalDivider(color: Colors.black26, width: 1),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    Icon(Icons.contactless_outlined, color: Colors.white70),
-                  ],
-                ),
-                const Text(
-                  '•••• •••• •••• 1234',
-                  style: TextStyle(
-                    color: Colors.white,
-                    letterSpacing: 3,
-                    fontSize: 17,
-                  ),
-                ),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'TITULAIRE\nAHMED BENALI',
-                          style: TextStyle(color: Colors.white, fontSize: 11),
-                        ),
-                      ),
-                    ),
-                    Text(
-                      'EXPIRE\n09/29',
-                      style: TextStyle(color: Colors.white, fontSize: 11),
-                    ),
-                    Text(
-                      'CIB',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _CardTilt extends StatefulWidget {
-  const _CardTilt({required this.child});
-  final Widget child;
-  @override
-  State<_CardTilt> createState() => _CardTiltState();
-}
-
-class _CardTiltState extends State<_CardTilt> {
-  double tilt = 0;
-
-  void release() => setState(() => tilt = 0);
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    return GestureDetector(
-      excludeFromSemantics: true,
-      onHorizontalDragUpdate: (event) {
-        final width = context.size?.width ?? 1;
-        setState(
-          () => tilt = (tilt + 3 * event.delta.dx / width).clamp(-1.0, 1.0),
-        );
-      },
-      onHorizontalDragCancel: release,
-      onHorizontalDragEnd: (_) => release(),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: tilt),
-        duration: Duration(milliseconds: tilt == 0 ? 360 : 65),
-        curve: tilt == 0 ? Curves.easeOutBack : Curves.easeOut,
-        builder: (_, v, card) => Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.identity()
-            ..setEntry(3, 2, .0012)
-            ..rotateY(v * .14),
-          child: Stack(
-            children: [
-              card!,
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(23),
-                      gradient: LinearGradient(
-                        begin: Alignment(v - .65, -1),
-                        end: Alignment(v + .65, 1),
-                        colors: [
-                          Colors.transparent,
-                          Colors.white.withValues(
-                            alpha: .12 * v.abs().clamp(0, 1),
-                          ),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        child: widget.child,
-      ),
-    );
-  }
 }

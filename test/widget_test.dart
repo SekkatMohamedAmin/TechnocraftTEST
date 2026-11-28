@@ -1,4 +1,5 @@
 import 'package:bea_mobile/main.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:bea_mobile/app/motion.dart';
 // Keep compatibility with stable Flutter SDKs.
 // ignore: deprecated_member_use
@@ -21,6 +22,38 @@ void main() {
     expect(find.text('Étape 2'), findsOneWidget);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
+
+  for (final reduced in [false, true]) {
+    testWidgets('Platinum card flips both ways (reduced motion: $reduced)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: const Scaffold(
+              body: Center(child: SizedBox(width: 300, child: PlatinumCard())),
+            ),
+          ),
+        ),
+      );
+      final card = find.byType(PlatinumCard);
+      expect(find.text('AHMED BENALI'), findsOneWidget);
+      await tester.tap(card);
+      await tester.pump();
+      if (!reduced) {
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(find.text('AHMED BENALI'), findsOneWidget);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('CVC'), findsOneWidget);
+      expect(find.text('AHMED BENALI'), findsNothing);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(find.text('AHMED BENALI'), findsOneWidget);
+      expect(find.text('CVC'), findsNothing);
+    });
+  }
 
   testWidgets(
     'Platinum card settles after a drag and lets the account page scroll',
@@ -142,7 +175,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('Bonjour, Ahmed'), findsOneWidget);
-    await tester.tap(find.byTooltip('Masquer le solde'));
+    expect(find.text('••••••••'), findsOneWidget);
+    await tester.tap(find.byTooltip('Afficher le solde'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('1 248 750', findRichText: true),
+      findsOneWidget,
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('••••••••'), findsOneWidget);
 
@@ -171,6 +212,9 @@ void main() {
   testWidgets(
     'a QR debit has one reusable receipt and updates the demo wallet once',
     (tester) async {
+      final previousScanner = MobileScannerPlatform.instance;
+      MobileScannerPlatform.instance = _TestScanner();
+      addTearDown(() => MobileScannerPlatform.instance = previousScanner);
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -195,6 +239,14 @@ void main() {
       );
       await tester.tap(find.text('Essayer le QR de démo'));
       await tester.pumpAndSettle();
+      final available = find.textContaining('1 248 750');
+      expect(available, findsNothing);
+      await tester.tap(find.byTooltip('Afficher le solde'));
+      await tester.pumpAndSettle();
+      expect(available, findsOneWidget);
+      await tester.tap(find.byTooltip('Masquer le solde'));
+      await tester.pumpAndSettle();
+      expect(available, findsNothing);
       final confirm = find.text('Touchez pour confirmer avec votre empreinte');
       await tester.tap(confirm);
       await tester.tap(confirm);
@@ -212,6 +264,8 @@ void main() {
       await tester.tap(find.text('Retour à l’accueil'));
       await tester.pumpAndSettle();
       expect(find.text('Bonjour, Ahmed'), findsOneWidget);
+      await tester.tap(find.byTooltip('Afficher le solde'));
+      await tester.pumpAndSettle();
       expect(
         find.textContaining('1 246 250', findRichText: true),
         findsOneWidget,
@@ -237,6 +291,20 @@ void main() {
     await tester.tap(find.text('Passer'));
     await tester.pumpAndSettle();
     expect(find.text('Faisons connaissance'), findsOneWidget);
+    final phone = find.widgetWithText(TextFormField, '+213');
+    final number = find.descendant(
+      of: phone,
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(number);
+    await tester.pump();
+    expect(tester.widget<EditableText>(number).focusNode.hasFocus, isTrue);
+    final prefix = tester.getRect(find.text('+213'));
+    final editable = tester.getRect(number);
+    expect(prefix.right, lessThan(editable.left));
+    expect(editable.width, greaterThan(150));
+    expect(tester.getRect(phone).contains(prefix.center), isTrue);
+    expect(tester.getSemantics(find.text('+213')).label, contains('Algérie'));
     expect(
       tester
           .widget<FilledButton>(
@@ -246,4 +314,27 @@ void main() {
       isNull,
     );
   });
+}
+
+class _TestScanner extends MobileScannerPlatform {
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => const Stream.empty();
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions options) async =>
+      const MobileScannerViewAttributes(
+        cameraDirection: CameraFacing.back,
+        currentTorchMode: TorchState.unavailable,
+        size: Size(200, 200),
+        numberOfCameras: 1,
+      );
+  @override
+  Widget buildCameraView() => const SizedBox.expand();
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }

@@ -23,3 +23,5 @@ Prioritized tasks with measurable acceptance criteria.
 - Coordinate with the owner: add the challenge UI, video recording and raw-body `PUT` upload, then verify and pay (`docs/API_CONTRACT.md` §2.6a, 2.6b, 6.2; `KI-21`). Confirm `assets/face.jpg` provenance (`KI-20`). Run `flutter analyze` / `flutter test` on a machine with the Flutter SDK.
 
 ## 5. [Governance] PAD licensing (`KI-08`) and evaluation dataset (`KI-04`)
+
+During the planned physical-phone walkthrough, check the +213 field with the native keyboard open and verify that a revealed balance and demo card number are masked after switching apps.

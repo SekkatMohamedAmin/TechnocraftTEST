@@ -123,6 +123,7 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const BeaLogo(size: 36),
                   heading('Mon code QR'),
                   const SizedBox(height: 16),
                   IconArrival(
@@ -166,6 +167,7 @@ class _QrPaymentState extends State<QrPayment> with WidgetsBindingObserver {
         style: TextStyle(color: Colors.white, fontSize: 16),
       ),
       actions: [
+        const BeaLogo(size: 36),
         ValueListenableBuilder(
           valueListenable: scanner,
           builder: (_, state, _) => IconButton(
@@ -520,6 +522,7 @@ class _DemoReviewState extends State<DemoReview> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: paper,
     appBar: AppBar(
+      actions: const [beaHeaderLogo],
       centerTitle: true,
       title: Text(
         widget.title,
@@ -579,10 +582,7 @@ class _DemoReviewState extends State<DemoReview> {
                         ),
                         const Divider(height: 1),
                         if (merchant) ...[
-                          detailRow(
-                            'Solde',
-                            '${formatWholeAmount(availableBalance(context).toString())},00 DZD',
-                          ),
+                          const _PrivateBalanceLine('Solde'),
                           const Divider(height: 1),
                         ],
                         detailRow('Frais', '0,00 DZD'),
@@ -694,8 +694,12 @@ class _DemoSuccess extends StatelessWidget {
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 40, 24, 16),
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
                 children: [
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: BeaLogo(size: 36),
+                  ),
                   Column(
                     children: [
                       const ApprovalSeal(size: 96, color: green),
@@ -835,15 +839,13 @@ Future<void> showReceipt(BuildContext context, Operation item) {
     final font = pdf.Font.ttf(
       await rootBundle.load('assets/fonts/PlusJakartaSans.ttf'),
     );
-    final logo = pdf.MemoryImage(
-      (await rootBundle.load('assets/bea-mark.png')).buffer.asUint8List(),
-    );
+    final logo = await rootBundle.loadString(BeaLogo.asset);
     final navyInk = PdfColor.fromInt(0xff063b70);
     doc.addPage(
       pdf.MultiPage(
         theme: pdf.ThemeData.withFont(base: font, bold: font),
         build: (_) => [
-          pdf.Image(logo, height: 32),
+          pdf.SvgImage(svg: logo, width: 44, height: 44),
           pdf.SizedBox(height: 28),
           pdf.Text(
             'Reçu de démonstration',
@@ -901,7 +903,7 @@ Future<void> showReceipt(BuildContext context, Operation item) {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Image.asset('assets/bea-mark.png', width: 68),
+                const BeaLogo(size: 44),
                 IconButton(
                   tooltip: 'Fermer',
                   onPressed: () => Navigator.pop(sheet),
