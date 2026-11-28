@@ -24,7 +24,7 @@ from ai.liveness.video_decoder import (
 )
 from ai.quality.quality_assessor import QualityAssessor
 
-EvidenceStatus = Literal["PASS", "FAIL", "INSUFFICIENT_EVIDENCE", "NOT_MEASURABLE", "PROCESSING_ERROR"]
+EvidenceStatus = Literal["PASS", "FAIL", "INSUFFICIENT_EVIDENCE", "NOT_MEASURABLE", "PROCESSING_ERROR", "TURN_PENDING"]
 
 
 @dataclass(frozen=True)
@@ -117,12 +117,17 @@ def analyze_video_temporal_evidence(
     stream_info: dict[str, object] = {}
 
     frame_evidence: list[FrameTemporalEvidence] = []
+    turn_detected: bool = False
     det_ms_acc = 0.0
     qual_ms_acc = 0.0
 
     for sampled in iter_sampled_video_frames(video_path, config=sampling_config, summary_out=stream_info):
+        # Detect frame
         t_det = time.perf_counter()
         det = detector.detect(sampled.image, target_size=target_size, resize_mode=resize_mode)
+        # Mark if an unexpected turn was seen – pipeline will wait for user re‑orientation later.
+        if det.status == "UNEXPECTED_TURN":
+            turn_detected = True
         det_ms_acc += (time.perf_counter() - t_det) * 1000.0
 
         t_qual = time.perf_counter()
@@ -130,7 +135,8 @@ def analyze_video_temporal_evidence(
         qual_ms_acc += (time.perf_counter() - t_qual) * 1000.0
 
         sel = det.selected_face
-        usable = det.status == "OK" and sel is not None and qual.decision != "RETAKE_REQUIRED"
+        # Allow a pending turn status – we treat it as usable later after the user re‑orients.
+        usable = (det.status == "OK" or det.status == "UNEXPECTED_TURN") and sel is not None and qual.decision != "RETAKE_REQUIRED"
         frame_evidence.append(
             FrameTemporalEvidence(
                 frame_index=sampled.frame_index,

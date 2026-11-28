@@ -1,5 +1,17 @@
 # Progress Log
 
+## 2026-11-28 — Merged origin/main 28c4d43 (unexpected-turn handling) and repaired temporal_analyzer.py
+- Took `28c4d43` (MohamedAmin): `TURN_PENDING` evidence status, enrollment template kept for MANUAL_REVIEW sessions,
+  `updated_at` refreshed on every KYC state change, `applicant_ref` on challenge issue, staff portal tweaks,
+  `docs/RUN_SERVERS.md`. Merged cleanly into `feature/ai-production-readiness`.
+- **Bug found on main**: `ai/liveness/temporal_analyzer.py` did not compile (`IndentationError`, line 171): the per-frame
+  detection block was pasted twice and the copy was partly dedented, so the temporal liveness module could not be
+  imported. Repaired by deleting the accidental duplicate only (31 lines); the first copy is complete. Note: the face
+  detector never returns `UNEXPECTED_TURN` (that is an active-challenge reason code), so the new checks in this file never
+  fire and `TURN_PENDING` is never produced; behaviour equals the pre-commit version. MohamedAmin should apply the same
+  repair on main.
+- Checks: AI 156 passed, backend 127 passed, single Alembic head `0011_transactions`. No Flutter files changed.
+
 ## 2026-11-28 — Merged origin/main into feature/ai-production-readiness
 - Took the teammates' finished work from `origin/main` (`aeacccb`, which already contained our timestamp, review-expiry and
   calibration commits and `origin/front`): production staff portal with ABAC (`0010_staff_abac`), live AI head-turn coaching

@@ -123,12 +123,31 @@ def authenticate_staff(
     )
 
 
-def _to_queue_item(s: KYCSession, *, include_pipeline: bool = True) -> StaffKYCQueueItem:
+def _applicant_display(s: KYCSession, user: Optional[User] = None) -> Optional[str]:
+    if user is not None:
+        parts = [p for p in (user.full_name, user.customer_number, user.email) if p]
+        if parts:
+            return " · ".join(parts[:2])
+    if s.applicant_ref and s.applicant_ref.strip():
+        return s.applicant_ref.strip()
+    mrz_fields = ((s.document_metadata or {}).get("mrz_data") or {}).get("fields") or {}
+    surname = str(mrz_fields.get("surname") or "").strip()
+    given = str(mrz_fields.get("given_names") or "").strip()
+    mrz_name = " ".join(p for p in (given, surname) if p).strip()
+    return mrz_name or None
+
+
+def _to_queue_item(
+    s: KYCSession, *, include_pipeline: bool = True, user: Optional[User] = None
+) -> StaffKYCQueueItem:
+    doc_type = (s.document_metadata or {}).get("document_type")
     return StaffKYCQueueItem(
         session_id=s.id,
         owner_user_id=s.owner_user_id,
         state=s.state,
         applicant_ref=s.applicant_ref,
+        applicant_display=_applicant_display(s, user),
+        document_type=str(doc_type) if doc_type else None,
         created_at=_ensure_utc(s.created_at),
         updated_at=_ensure_utc(s.updated_at),
         expires_at=_ensure_utc(s.expires_at),
@@ -168,11 +187,10 @@ def list_kyc_queue(
 
     rows = db.scalars(stmt.order_by(KYCSession.updated_at.desc())).all()
     users_by_id: dict[str, User] = {}
-    if q:
-        owner_ids = {s.owner_user_id for s in rows}
-        if owner_ids:
-            for u in db.scalars(select(User).where(User.id.in_(owner_ids))).all():
-                users_by_id[u.id] = u
+    owner_ids = {s.owner_user_id for s in rows if not s.owner_user_id.startswith("onb_")}
+    if owner_ids:
+        for u in db.scalars(select(User).where(User.id.in_(owner_ids))).all():
+            users_by_id[u.id] = u
 
     needle = q.strip().lower() if q else ""
     reason_needle = reason.strip().lower() if reason else ""
@@ -228,7 +246,7 @@ def list_kyc_queue(
         filtered.sort(key=lambda s: _ensure_utc(s.updated_at), reverse=reverse)
 
     sliced = filtered[offset : offset + limit]
-    return [_to_queue_item(s, include_pipeline=include_pipeline) for s in sliced]
+    return [_to_queue_item(s, include_pipeline=include_pipeline, user=users_by_id.get(s.owner_user_id)) for s in sliced]
 
 
 def get_kyc_session_detail(
@@ -257,7 +275,7 @@ def get_kyc_session_detail(
         if user is not None
         else None
     )
-    base = _to_queue_item(s, include_pipeline=include_pipeline)
+    base = _to_queue_item(s, include_pipeline=include_pipeline, user=user)
     return StaffKYCSessionDetail(
         **base.model_dump(),
         document_metadata=s.document_metadata if include_documents else None,
@@ -325,6 +343,11 @@ def decide_kyc_session(
         from app.services.kyc_service import purge_session_biometrics
 
         purge_session_biometrics(s, cfg)
+        s.verification_result = {
+            **dict(s.verification_result or {}),
+            "overall_status": "REJECTED",
+            "reason": "MANUAL_REVIEW_REJECTED",
+        }
 
     record_audit_event(
         db,

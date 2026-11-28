@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -321,7 +322,7 @@ def verify_biometrics(
     claimed = db.execute(
         update(KYCSession)
         .where(KYCSession.id == session.id, KYCSession.state == KYCState.BIOMETRIC_PENDING.value)
-        .values(state=KYCState.VERIFYING.value)
+        .values(state=KYCState.VERIFYING.value, updated_at=_utcnow())
         .execution_options(synchronize_session=False)
     ).rowcount
     if claimed != 1:
@@ -355,6 +356,7 @@ def verify_biometrics(
             session.state = KYCState.MANUAL_REVIEW.value
         if session.state == KYCState.MANUAL_REVIEW.value:
             _purge_document_media(session, cfg)
+        session.updated_at = _utcnow()
         record_audit_event(
             db,
             session.id,
@@ -391,7 +393,11 @@ def verify_biometrics(
     # Client-visible record: scores stripped (security decision DEC-019; scores are admin-only).
     session.verification_result = _strip_scores(full)
     session.state = next_state
-    if next_state == KYCState.BIOMETRIC_APPROVED.value and outcome.enrollment_embedding:
+    session.updated_at = _utcnow()
+    if (
+        next_state in (KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value)
+        and outcome.enrollment_embedding
+    ):
         session.enrollment_embedding = outcome.enrollment_embedding
     if next_state != KYCState.DOCUMENTS_SUBMITTED.value:
         _purge_document_media(session, cfg)
@@ -563,6 +569,7 @@ def issue_liveness_challenge(
     session_id: str,
     actor_user_id: str,
     cfg: Settings = default_settings,
+    applicant_ref: Optional[str] = None,
 ) -> LivenessChallengeResponse:
     """Issue a fresh server-random head-turn challenge for the session's liveness video."""
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
@@ -577,11 +584,15 @@ def issue_liveness_challenge(
         db.commit()
         raise InvalidTransitionError(session.state, "issue_liveness_challenge")
 
+    if applicant_ref is not None and applicant_ref.strip():
+        session.applicant_ref = applicant_ref.strip()[:128]
+
     previous = session.liveness_challenge if isinstance(session.liveness_challenge, dict) else {}
     attempts = int(previous.get("attempts", 0))
     if attempts >= cfg.liveness_max_attempts:
         prev_state = session.state
         session.state = KYCState.MANUAL_REVIEW.value
+        session.updated_at = _utcnow()
         _purge_document_media(session, cfg)
         record_audit_event(
             db,
@@ -609,6 +620,7 @@ def issue_liveness_challenge(
         "status": "ISSUED",
         "storage_key": None,
     }
+    session.updated_at = now
     record_audit_event(
         db,
         session.id,
@@ -704,19 +716,20 @@ def attach_liveness_video(
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
     ch = _require_uploadable_challenge(db, session, challenge_id, actor_user_id)
 
+    now = _utcnow()
     # Atomic transition guard: only one concurrent upload may bind to the session.
     claimed = db.execute(
         update(KYCSession)
         .where(KYCSession.id == session.id, KYCSession.state == KYCState.DOCUMENTS_SUBMITTED.value)
-        .values(state=KYCState.BIOMETRIC_PENDING.value)
+        .values(state=KYCState.BIOMETRIC_PENDING.value, updated_at=now)
         .execution_options(synchronize_session=False)
     ).rowcount
     if claimed != 1:
         db.rollback()
         raise LivenessChallengeError("LIVENESS_CHALLENGE_ALREADY_USED", "This challenge has already been answered.")
 
-    now = _utcnow()
     session.state = KYCState.BIOMETRIC_PENDING.value
+    session.updated_at = now
     session.liveness_challenge = {
         **ch,
         "status": "VIDEO_RECEIVED",
@@ -821,6 +834,7 @@ def attach_document_image(
     sides[side] = media.storage_key
     now = _utcnow()
     session.document_media = {**media_state, "document_type": document_type, "sides": sides}
+    session.updated_at = now
     existing_meta = dict(session.document_metadata or {})
     validations = dict(existing_meta.get("card_validations") or {})
     if card_validation is not None:

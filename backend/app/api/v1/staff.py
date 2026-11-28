@@ -109,11 +109,24 @@ async def stream_kyc_queue(
     async def event_generator():
         last_sig: Optional[str] = None
         while True:
+            # Release any previous read transaction/identity map cache so new DB commits appear immediately.
+            db.rollback()
             items = staff_service.list_kyc_queue(
                 db, state_filter=state, limit=50, include_pipeline=include_pipeline
             )
             payload = [i.model_dump(mode="json") for i in items]
-            sig = json.dumps([(i["session_id"], i["state"], i["updated_at"]) for i in payload])
+            sig = json.dumps(
+                [
+                    (
+                        i["session_id"],
+                        i["state"],
+                        i["updated_at"],
+                        i.get("applicant_ref"),
+                        i.get("review_decision_note"),
+                    )
+                    for i in payload
+                ]
+            )
             if sig != last_sig:
                 last_sig = sig
                 yield f"event: queue_update\ndata: {json.dumps(payload)}\n\n"
@@ -121,7 +134,7 @@ async def stream_kyc_queue(
                 yield ": keepalive\n\n"
             if once:
                 break
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(1.0)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -245,15 +258,16 @@ async def stream_telemetry(
     async def event_generator():
         last_sig: Optional[str] = None
         while True:
+            db.rollback()
             summary = staff_service.get_telemetry_summary(db).model_dump(mode="json")
             sessions = [
                 i.model_dump(mode="json")
                 for i in staff_service.list_kyc_queue(
-                    db, state_filter="ALL", limit=20, include_pipeline=include_pipeline
+                    db, state_filter="ALL", limit=30, include_pipeline=include_pipeline
                 )
             ]
             logins = (
-                [i.model_dump(mode="json") for i in staff_service.list_login_verifications(db, limit=20)]
+                [i.model_dump(mode="json") for i in staff_service.list_login_verifications(db, limit=25)]
                 if can_read_logins
                 else []
             )
@@ -261,7 +275,16 @@ async def stream_telemetry(
             sig = json.dumps(
                 [
                     summary,
-                    [(s["session_id"], s["state"], s["updated_at"]) for s in sessions],
+                    [
+                        (
+                            s["session_id"],
+                            s["state"],
+                            s["updated_at"],
+                            s.get("applicant_ref"),
+                            s.get("review_decision_note"),
+                        )
+                        for s in sessions
+                    ],
                     [(l["login_verification_id"], l["status"], l["attempts"]) for l in logins],
                 ]
             )
@@ -272,6 +295,6 @@ async def stream_telemetry(
                 yield ": keepalive\n\n"
             if once:
                 break
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(1.0)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
