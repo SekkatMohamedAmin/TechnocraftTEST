@@ -10,6 +10,10 @@ import 'package:flutter/foundation.dart'
         LicenseRegistry,
         LicenseEntryWithLineBreaks;
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:hugeicons/hugeicons.dart';
+import 'package:animations/animations.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -206,18 +210,46 @@ class _BeaAppState extends State<BeaApp> {
         ),
       ),
     ),
-    home: const Intro(),
+    home: const BeaStartup(),
+  );
+}
+
+PageRoute<T> _bankRoute<T>(BuildContext context, Widget page) {
+  final reduced = MediaQuery.disableAnimationsOf(context);
+  return PageRouteBuilder<T>(
+    pageBuilder: (_, _, _) => page,
+    transitionDuration: reduced
+        ? Duration.zero
+        : const Duration(milliseconds: 350),
+    reverseTransitionDuration: reduced
+        ? Duration.zero
+        : const Duration(milliseconds: 280),
+    transitionsBuilder: (_, animation, secondaryAnimation, child) =>
+        SharedAxisTransition(
+          animation: animation,
+          secondaryAnimation: secondaryAnimation,
+          transitionType: SharedAxisTransitionType.horizontal,
+          child: child,
+        ),
   );
 }
 
 Future<T?> open<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+    Navigator.of(context).push<T>(_bankRoute<T>(context, page));
 
 void enterBank(BuildContext context) =>
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const Banking()),
+      _bankRoute<void>(context, const Banking()),
       (_) => false,
     );
+
+AnimationStyle sheetMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? AnimationStyle.noAnimation
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 350),
+        reverseDuration: Duration(milliseconds: 250),
+      );
 
 Widget heading(String title, {double size = 24}) => Text(
   title,
@@ -265,13 +297,48 @@ Widget panel(
   child: Material(type: MaterialType.transparency, child: child),
 );
 
-Widget assetIcon(String asset, {double size = 20, Color color = navy}) =>
-    SvgPicture.asset(
-      'assets/icons/$asset.svg',
-      width: size,
-      height: size,
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-    );
+const _bankingGlyphs = <String, List<List<dynamic>>>{
+  'accounts': HugeIcons.strokeRoundedBank,
+  'bell': HugeIcons.strokeRoundedBell,
+  'bolt': HugeIcons.strokeRoundedFlash,
+  'camera': HugeIcons.strokeRoundedCamera01,
+  'cart': HugeIcons.strokeRoundedShoppingCart01,
+  'chevron': HugeIcons.strokeRoundedChevronRight,
+  'expand': HugeIcons.strokeRoundedArrowExpand,
+  'eye': HugeIcons.strokeRoundedEye,
+  'fingerprint': HugeIcons.strokeRoundedFingerPrint,
+  'gallery': HugeIcons.strokeRoundedGalleryThumbnails,
+  'hidden': HugeIcons.strokeRoundedEyeOff,
+  'history': HugeIcons.strokeRoundedTransactionHistory,
+  'home': HugeIcons.strokeRoundedHome01,
+  'instant': HugeIcons.strokeRoundedFlash,
+  'outgoing': HugeIcons.strokeRoundedArrowUpRight01,
+  'payments': HugeIcons.strokeRoundedCreditCard,
+  'portrait': HugeIcons.strokeRoundedUserCircle,
+  'qr': HugeIcons.strokeRoundedQrCodeScan,
+  'receipt': HugeIcons.strokeRoundedReceipt,
+  'salary': HugeIcons.strokeRoundedArrowDownLeft01,
+  'scan': HugeIcons.strokeRoundedScan,
+  'security': HugeIcons.strokeRoundedShieldCheck,
+  'shield': HugeIcons.strokeRoundedShield01,
+  'transfer': HugeIcons.strokeRoundedArrowLeftRight,
+  'user': HugeIcons.strokeRoundedUser,
+  'wallet': HugeIcons.strokeRoundedWallet01,
+};
+
+Widget assetIcon(String asset, {double size = 20, Color color = navy}) {
+  final glyph = _bankingGlyphs[asset];
+  if (glyph != null) {
+    return HugeIcon(icon: glyph, size: size, color: color, strokeWidth: 1.9);
+  }
+  return SvgPicture.asset(
+    'assets/icons/$asset.svg',
+    width: size,
+    height: size,
+    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+  );
+}
+
 Widget bankingIcon(IconData icon, {Color color = navy, double size = 20}) {
   final assets = {
     Icons.qr_code_scanner: 'qr',
@@ -306,7 +373,18 @@ Widget portrait(double radius) => CircleAvatar(
 );
 
 void message(BuildContext context, String text) =>
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        animationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : const AnimationStyle(
+                duration: Duration(milliseconds: 300),
+                reverseDuration: Duration(milliseconds: 240),
+              ),
+        content: Text(text),
+      ),
+    );
 
 Future<bool> bankPrompt(
   BuildContext context, {

@@ -19,6 +19,12 @@ dependencies:
   camera: ^0.12.2
   local_auth: ^3.0.2
   cryptography: ^2.9.0
+  hugeicons: ^4.4.0
+  flutter_animate: ^4.5.2
+  animations: ^3.0.0
+  rive: ^0.14.11
+  lottie: ^3.8.2
+  shimmer: ^4.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

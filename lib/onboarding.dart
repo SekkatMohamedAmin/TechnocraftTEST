@@ -1,5 +1,149 @@
 part of 'main.dart';
 
+class BeaStartup extends StatefulWidget {
+  const BeaStartup({super.key});
+
+  @override
+  State<BeaStartup> createState() => _BeaStartupState();
+}
+
+class _BeaStartupState extends State<BeaStartup> {
+  static const _loadingTime = Duration(milliseconds: 2300);
+  Timer? _timer;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_loadingTime, () {
+      if (mounted) setState(() => _ready = true);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _timer?.cancel();
+      _ready = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return const Intro();
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 480),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) =>
+          FadeTransition(opacity: animation, child: child),
+      child: _ready
+          ? const Intro(key: ValueKey('bea-intro'))
+          : const _BeaLoadingScreen(key: ValueKey('bea-loading')),
+    );
+  }
+}
+
+class _BeaLoadingScreen extends StatelessWidget {
+  const _BeaLoadingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xfff7fafc),
+    body: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -.45),
+          radius: 1.15,
+          colors: [Color(0xffeaf5fb), Color(0xfff7fafc), Colors.white],
+          stops: [0, .55, 1],
+        ),
+      ),
+      child: SafeArea(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 1700),
+                curve: Curves.easeInOutCubic,
+                child: const BeaLogo(size: 124),
+                builder: (context, progress, logo) => Opacity(
+                  opacity: progress,
+                  child: Transform.scale(
+                    scale: .92 + .08 * Curves.easeOutCubic.transform(progress),
+                    child: logo,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'BANQUE EXTÉRIEURE D’ALGÉRIE',
+                style: TextStyle(
+                  color: navy,
+                  fontSize: 11,
+                  letterSpacing: 1.3,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 46),
+              const _SlowStartupIndicator(),
+              const SizedBox(height: 14),
+              const Text(
+                'Préparation de votre espace sécurisé…',
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SlowStartupIndicator extends StatefulWidget {
+  const _SlowStartupIndicator();
+
+  @override
+  State<_SlowStartupIndicator> createState() => _SlowStartupIndicatorState();
+}
+
+class _SlowStartupIndicatorState extends State<_SlowStartupIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _rotation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _rotation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+    turns: _rotation,
+    child: const SizedBox.square(
+      dimension: 26,
+      child: CircularProgressIndicator(
+        value: .74,
+        strokeWidth: 2.2,
+        color: teal,
+        backgroundColor: Color(0x1a063b70),
+      ),
+    ),
+  );
+}
+
 class Intro extends StatefulWidget {
   const Intro({super.key, this.onLogin, this.onStart});
   final VoidCallback? onLogin;
@@ -77,7 +221,7 @@ class _IntroState extends State<Intro> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const IconArrival(child: BeaLogo(size: 64)),
+                    const BeaLogo(size: 64),
                     const SizedBox(height: 12),
                     Reveal(
                       delay: const Duration(milliseconds: 55),

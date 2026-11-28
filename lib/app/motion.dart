@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/widgets.dart';
 
@@ -107,8 +108,8 @@ class _PressFeedbackState extends State<PressFeedback> {
         scale: _pointer == null || reduced ? 1 : .955,
         duration: reduced
             ? Duration.zero
-            : Duration(milliseconds: _pointer == null ? 170 : 85),
-        curve: _pointer == null ? Curves.easeOutBack : Curves.easeOut,
+            : const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
         child: widget.child,
       ),
     );
@@ -146,14 +147,137 @@ class BalanceReveal extends StatelessWidget {
       child: TweenAnimationBuilder<double>(
         key: ValueKey(value),
         tween: Tween(begin: 0, end: 1),
-        duration: motionDuration(context),
+        duration: const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
-        builder: (_, v, amount) => FractionalTranslation(
-          translation: Offset(0, .7 * (1 - v)),
-          child: Opacity(opacity: .25 + .75 * v, child: amount),
+        builder: (_, v, amount) => ImageFiltered(
+          imageFilter: ImageFilter.blur(
+            sigmaX: 8 * (1 - v),
+            sigmaY: 8 * (1 - v),
+          ),
+          child: Opacity(opacity: v, child: amount),
         ),
         child: child,
       ),
+    );
+  }
+}
+
+/// Rolls a formatted bank amount when its numeric value changes. Masked values
+/// stay literal and never get interpolated into readable digits.
+class AnimatedAmountText extends StatefulWidget {
+  const AnimatedAmountText({
+    super.key,
+    required this.value,
+    required this.style,
+    this.fractionStyle,
+    this.textAlign = TextAlign.start,
+  });
+
+  final String value;
+  final TextStyle style;
+  final TextStyle? fractionStyle;
+  final TextAlign textAlign;
+
+  @override
+  State<AnimatedAmountText> createState() => _AnimatedAmountTextState();
+}
+
+class _AnimatedAmountTextState extends State<AnimatedAmountText> {
+  int? _fromCents;
+  int? _toCents;
+  bool _animate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _toCents = _parse(widget.value);
+    _fromCents = _toCents;
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedAmountText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value == oldWidget.value) return;
+    final previous = _parse(oldWidget.value);
+    final next = _parse(widget.value);
+    _fromCents = previous;
+    _toCents = next;
+    _animate = previous != null &&
+        next != null &&
+        previous != next &&
+        !MediaQuery.disableAnimationsOf(context);
+  }
+
+  int? _parse(String value) {
+    final match = RegExp(
+      r'^(-?)([0-9\s\u00a0\u202f]+)(?:[,.](\d{1,2}))?$',
+    ).firstMatch(value);
+    if (match == null) return null;
+    final whole = int.tryParse(match.group(2)!.replaceAll(RegExp(r'\s'), ''));
+    if (whole == null) return null;
+    final fraction = int.tryParse((match.group(3) ?? '').padRight(2, '0')) ?? 0;
+    final cents = whole * 100 + fraction;
+    return match.group(1) == '-' ? -cents : cents;
+  }
+
+  String _format(int cents) {
+    final absolute = cents.abs();
+    final whole = (absolute ~/ 100).toString();
+    final grouping = RegExp(r'[\s\u00a0\u202f]')
+            .firstMatch(widget.value)
+            ?.group(0) ??
+        ' ';
+    final grouped = StringBuffer();
+    for (var i = 0; i < whole.length; i++) {
+      if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(grouping);
+      grouped.write(whole[i]);
+    }
+    final decimal = widget.value.contains(',')
+        ? ','
+        : widget.value.contains('.')
+        ? '.'
+        : ',';
+    final fraction = (absolute % 100).toString().padLeft(2, '0');
+    final sign = cents < 0 ? '-' : '';
+    return widget.value.contains(',') || widget.value.contains('.')
+        ? '$sign$grouped$decimal$fraction'
+        : '$sign$grouped';
+  }
+
+  Widget _text(String value) {
+    final split = RegExp(r'^(.*?)([,.])(\d{2})$').firstMatch(value);
+    return Text.rich(
+      TextSpan(
+        style: widget.style,
+        children: [
+          TextSpan(text: split?.group(1) ?? value),
+          if (split != null)
+            TextSpan(
+              text: '${split.group(2)}${split.group(3)}',
+              style: widget.fractionStyle,
+            ),
+        ],
+      ),
+      textAlign: widget.textAlign,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_animate ||
+        _fromCents == null ||
+        _toCents == null ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return _text(widget.value);
+    }
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('$_fromCents-$_toCents'),
+      tween: Tween(begin: _fromCents!.toDouble(), end: _toCents!.toDouble()),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeOutCubic,
+      builder: (_, amount, __) => _text(_format(amount.round())),
     );
   }
 }
@@ -169,7 +293,7 @@ class ApprovalSeal extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: TweenAnimationBuilder<double>(
-        duration: reduced ? Duration.zero : const Duration(milliseconds: 560),
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 700),
         tween: Tween(begin: reduced ? 1 : 0, end: 1),
         builder: (_, v, _) => Opacity(
           opacity: Curves.easeOutCubic.transform(v),
@@ -192,6 +316,12 @@ class _SealPainter extends CustomPainter {
     final d = size.shortestSide;
     final center = size.center(Offset.zero);
     final fill = Curves.easeOutCubic.transform((progress / .55).clamp(0, 1));
+    final ring = Curves.easeOutCubic.transform((progress / .56).clamp(0, 1));
+    final halo = Paint()
+      ..color = color.withValues(alpha: .24 * (1 - ring))
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = d * .035;
+    canvas.drawCircle(center, d * (.28 + .2 * ring), halo);
     final ink = Paint()..color = color.withValues(alpha: .13);
     canvas.drawCircle(center, d * (.39 + .11 * fill), ink);
     ink.color = color;
@@ -232,7 +362,7 @@ class FingerprintSweep extends StatelessWidget {
     if (!active || MediaQuery.disableAnimationsOf(context)) return child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 820),
+      duration: const Duration(milliseconds: 600),
       curve: Curves.easeInOut,
       child: child,
       builder: (_, v, icon) =>

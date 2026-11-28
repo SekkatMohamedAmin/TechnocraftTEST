@@ -380,35 +380,30 @@ class AccountReady extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: BeaLogo(size: 36),
                   ),
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: const BoxDecoration(
-                        color: Color(0xffe5f5fa),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const CircleAvatar(
-                        radius: 42,
-                        backgroundColor: teal,
-                        child: Icon(
-                          Icons.check_rounded,
-                          color: Colors.white,
-                          size: 44,
-                        ),
-                      ),
+                  const Center(child: ApprovalSeal(size: 124, color: green)),
+                  const SizedBox(height: 22),
+                  Reveal(
+                    delay: const Duration(milliseconds: 100),
+                    child: Center(
+                      child: heading('Votre compte est prêt', size: 28),
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  Center(child: heading('Votre compte est prêt', size: 28)),
                   const SizedBox(height: 12),
-                  Text(
-                    dossierId == null
-                        ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
-                        : enrolled
-                        ? 'Dossier $dossierId soumis. Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
-                        : 'Dossier $dossierId soumis. Le serveur n’a pas confirmé l’enrôlement biométrique.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: muted, fontSize: 14, height: 1.625),
+                  Reveal(
+                    delay: const Duration(milliseconds: 150),
+                    child: Text(
+                      dossierId == null
+                          ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
+                          : enrolled
+                          ? 'Dossier $dossierId soumis. Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
+                          : 'Dossier $dossierId soumis. Le serveur n’a pas confirmé l’enrôlement biométrique.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 14,
+                        height: 1.625,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 24),
                   panel(
