@@ -359,7 +359,7 @@ class BiometricVerification extends StatelessWidget {
         children: [
           const LinearProgressIndicator(value: 1, color: teal),
           const SizedBox(height: 22),
-          eyebrow('ÉTAPE 5 SUR 5'),
+          eyebrow('ÉTAPE 4 SUR 4'),
           const SizedBox(height: 10),
           heading('Prenez un selfie'),
           const SizedBox(height: 8),
@@ -411,182 +411,6 @@ class BiometricVerification extends StatelessWidget {
             },
           ),
         ],
-      ),
-    ),
-  );
-}
-
-class AddressVerificationScreen extends StatefulWidget {
-  const AddressVerificationScreen({
-    super.key,
-    this.kycSessionId,
-    this.personalInformation = const {},
-    this.readAnyFields = false,
-  });
-
-  final String? kycSessionId;
-  final Map<String, String> personalInformation;
-  final bool readAnyFields;
-
-  @override
-  State<AddressVerificationScreen> createState() =>
-      _AddressVerificationScreenState();
-}
-
-class _AddressVerificationScreenState extends State<AddressVerificationScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _edited = <String, String>{};
-  bool _working = false;
-
-  Future<void> _confirmAddress() async {
-    if (_working || !_formKey.currentState!.validate()) return;
-    _formKey.currentState!.save();
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _working = true);
-    try {
-      final restart = await open<bool>(
-        context,
-        BiometricVerification(
-          kycSessionId: widget.kycSessionId,
-          personalInformation: {
-            ...widget.personalInformation,
-            ..._edited,
-            'country': 'DZ',
-          }..removeWhere((_, value) => value.isEmpty),
-        ),
-      );
-      if (mounted && restart == true) Navigator.pop(context, true);
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Widget _field(
-    String key,
-    String label, {
-    bool required = false,
-    TextInputType? keyboard,
-    IconData? icon,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: TextFormField(
-        key: ValueKey(key),
-        initialValue: widget.personalInformation[key] ?? '',
-        keyboardType: keyboard,
-        textInputAction: TextInputAction.next,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: icon == null ? null : Icon(icon),
-        ),
-        onSaved: (value) => _edited[key] = value?.trim() ?? '',
-        validator: (value) {
-          if (required) return _required(value);
-          if (key == 'postal_code' &&
-              value!.trim().isNotEmpty &&
-              !RegExp(r'^\d{5}$').hasMatch(value.trim())) {
-            return 'Saisissez un code postal à 5 chiffres.';
-          }
-          return null;
-        },
-      ),
-    );
-  }
-
-  String? _required(String? value) =>
-      value?.trim().isNotEmpty == true ? null : 'Ce champ est obligatoire.';
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      actions: const [beaHeaderLogo],
-      centerTitle: true,
-      title: const Text(
-        'Vérification de l’adresse',
-        style: TextStyle(fontSize: 16, color: ink),
-      ),
-      leading: BackButton(
-        onPressed: _working ? null : () => Navigator.pop(context),
-      ),
-    ),
-    body: SafeArea(
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const LinearProgressIndicator(value: 0.8, color: teal),
-              const SizedBox(height: 22),
-              eyebrow('ÉTAPE 4 SUR 5'),
-              const SizedBox(height: 10),
-              heading('Confirmez votre adresse de résidence'),
-              const SizedBox(height: 8),
-              caption(
-                widget.readAnyFields
-                    ? 'Vérifiez les informations lues sur votre pièce et complétez les champs manquants.'
-                    : 'La lecture automatique n’a identifié aucun champ. Vérifiez vos informations et complétez votre adresse.',
-              ),
-              const SizedBox(height: 22),
-              _field(
-                'address_line',
-                'Numéro et rue',
-                required: true,
-                keyboard: TextInputType.streetAddress,
-                icon: Icons.home_outlined,
-              ),
-              _field(
-                'commune',
-                'Commune',
-                required: true,
-                icon: Icons.location_city_outlined,
-              ),
-              _field(
-                'wilaya',
-                'Wilaya',
-                required: true,
-                icon: Icons.map_outlined,
-              ),
-              _field(
-                'postal_code',
-                'Code postal (facultatif)',
-                keyboard: TextInputType.number,
-              ),
-              const SizedBox(height: 8),
-              heading('Informations de la pièce', size: 19),
-              const SizedBox(height: 14),
-              _field('last_name', 'Nom', required: true),
-              _field('first_name', 'Prénom', required: true),
-              ExpansionTile(
-                title: const Text('Autres informations de la pièce'),
-                tilePadding: EdgeInsets.zero,
-                maintainState: true,
-                initiallyExpanded: cardIdentityLabels.keys
-                    .skip(2)
-                    .any(widget.personalInformation.containsKey),
-                children: [
-                  for (final entry in cardIdentityLabels.entries.skip(2))
-                    _field(entry.key, entry.value),
-                ],
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: _working ? null : _confirmAddress,
-                icon: _working
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.check),
-                label: Text('Confirmer et continuer'),
-              ),
-            ],
-          ),
-        ),
       ),
     ),
   );
@@ -679,13 +503,12 @@ class AccountReady extends StatelessWidget {
                     child: Column(
                       children: [
                         for (final step in [
-                          'Informations personnelles',
+                          'Pièce d’identité',
+                          'Informations & résidence',
                           dossierId == null
                               ? 'Numéro de mobile'
                               : 'Numéro de mobile (code simulé)',
-                          'Pièce d’identité',
                           'Biométrie & vivacité',
-                          'Adresse de résidence',
                         ])
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 9),

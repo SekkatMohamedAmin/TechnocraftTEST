@@ -16,13 +16,9 @@ void main() {
   });
 
   test('sampleYuv420ToRgb rotates upright correctly at 90 and 270 degrees', () {
-    // Source 2x1: left pixel dark (Y=0), right pixel bright (Y=255), neutral UV (128).
-    final y = Uint8List.fromList([0, 255]);
+    // Source 2x2 distinct quadrants: TL=0, TR=80, BL=160, BR=250; neutral UV (128).
     final u = Uint8List.fromList([128]);
     final v = Uint8List.fromList([128]);
-
-    // 90 deg CW rotates left pixel (0,0) -> top-right (1,0? for W=2,H=1 -> upright 1x2, top=left=(0,0) -> Y=0? Wait: map(0,0)=(0,0), map(0,1)=(0,-1 clamped 0))
-    // Actually check 2x2 distinct quadrants: TL=0, TR=80, BL=160, BR=250.
     final y2 = Uint8List.fromList([0, 80, 160, 250]);
     final r90 = sampleYuv420ToRgb(
       yBytes: y2,

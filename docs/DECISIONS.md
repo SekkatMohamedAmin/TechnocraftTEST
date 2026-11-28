@@ -246,3 +246,11 @@ Detect corners on each full-resolution still before cropping so preview scaling 
   2. Drive `ChallengeRecorder` step advancement with sustained AI `stepSatisfied` dwell (`>= 2` confirmations, bounded min/max hold inside `1.9s..12.5s`) and granular `QualityAssessor.metrics` coaching (`MOVE_BACK`, `CENTER_FACE`, `TURN_LESS`, `LEVEL_HEAD`, `WRONG_DIRECTION`, `pose_progress`). Account for iOS `captureVideoOutput.isVideoMirrored = true` vs Android un-mirrored frames.
   3. Add opt-in `--dart-define=REQUIRE_HTTPS=true` (`AppConfig.requireHttps`, default `false`) plus Android `network_security_config.xml` and iOS ATS local-networking exceptions so release APKs connect cleanly to HTTP test/LAN/remote servers while preserving strict HTTPS opt-in.
 - **Security boundary**: Live guidance remains strictly UX coaching and never authorizes onboarding, login, or payments.
+
+## DEC-024 — Coherent ID-First Onboarding & Combined OCR + MRZ Autofill (2026-11-28)
+
+- **Context**: Account opening previously asked users to type `Prénom`, `Nom`, `Wilaya`, and phone OTP *before* capturing any ID card, then scanned the ID card and prompted `Nom`, `Prénom`, and residence address a second time on `AddressVerificationScreen`.
+- **Decision**:
+  1. Reorder `AccountOpening` (`lib/onboarding.dart`) into a coherent 4-step sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (single controller-backed form pre-filled from both on-device `readCardFields()` and server-side ICAO 9303 `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/verification.dart`, `lib/connected.dart`).
+  2. Remove duplicate `AddressVerificationScreen` and carry `customer_number` cleanly into `AccountReady`.
+  3. Preserve document reset hygiene when switching document types (`Carte nationale` <-> `Passeport`), clearing stale ID/address fields without erasing manually entered contact preferences.

@@ -1336,10 +1336,33 @@ class AccountOpening extends StatefulWidget {
 }
 
 class _AccountOpeningState extends State<AccountOpening> {
+  static const _defaultWilayas = [
+    'Alger',
+    'Oran',
+    'Constantine',
+    'Annaba',
+    'Blida',
+    'Sétif',
+    'Tlemcen',
+    'Béjaïa',
+    'Tizi Ouzou',
+    'Batna',
+  ];
+
+  static const _documentFieldKeys = [
+    'address_line',
+    'commune',
+    'postal_code',
+    'first_name',
+    'last_name',
+  ];
+
   final form = GlobalKey<FormState>();
   final code = TextEditingController();
   final codeFocus = FocusNode();
-  late int step = widget.initialStep;
+  final _controllers = <String, TextEditingController>{};
+
+  late int step = widget.initialStep.clamp(0, 2);
   int captures = 0;
   bool passport = false;
   Uint8List? frontPhoto;
@@ -1348,28 +1371,87 @@ class _AccountOpeningState extends State<AccountOpening> {
   bool terms = false;
   bool savings = false;
   String wilaya = 'Alger';
+  List<String> _wilayaOptions = List<String>.of(_defaultWilayas);
 
-  /// Connected mode: form values sent as `personal_information` on submit.
-  final details = <String, String>{};
   KycSession? kyc;
   bool readingCard = false;
-  Map<String, String>? scannedFields;
+  bool _hasAutofill = false;
   bool uploading = false;
   String? uploadError;
   Uint8List? _lastCardPhoto;
+
+  TextEditingController _ctrl(String key) =>
+      _controllers.putIfAbsent(key, TextEditingController.new);
 
   @override
   void dispose() {
     codeFocus.dispose();
     code.dispose();
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  Widget field(
+  String _formatMrzDate(Object? raw) {
+    final s = '${raw ?? ''}'.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(s)) return s;
+    return '${s.substring(4, 6)}/${s.substring(2, 4)}/${s.substring(0, 2)}';
+  }
+
+  Map<String, String> _extractServerMrzFields(Map<String, dynamic>? metadata) {
+    final mrz = metadata?['mrz_data'];
+    if (mrz is! Map<String, dynamic>) return const {};
+    final fields = mrz['fields'];
+    if (fields is! Map<String, dynamic>) return const {};
+    final out = <String, String>{};
+    void put(String targetKey, Object? val) {
+      final text = val?.toString().trim() ?? '';
+      if (text.isNotEmpty) out[targetKey] = text;
+    }
+
+    put('last_name', fields['surname']);
+    put('first_name', fields['given_names']);
+    put('document_number', fields['document_number']);
+    put('nationality', fields['nationality']);
+    put('sex', fields['sex']);
+    if (fields['date_of_birth'] != null) {
+      put('birth_date', _formatMrzDate(fields['date_of_birth']));
+    }
+    if (fields['expiry_date'] != null) {
+      put('expiry_date', _formatMrzDate(fields['expiry_date']));
+    }
+    return out;
+  }
+
+  void _applyExtractedFields(Map<String, String> extracted) {
+    for (final entry in extracted.entries) {
+      if (entry.key == 'wilaya') {
+        final rawW = entry.value.trim();
+        if (rawW.isNotEmpty) {
+          final match = _wilayaOptions.firstWhere(
+            (w) => w.toLowerCase() == rawW.toLowerCase(),
+            orElse: () => rawW,
+          );
+          if (!_wilayaOptions.contains(match)) {
+            _wilayaOptions = [..._wilayaOptions, match];
+          }
+          wilaya = match;
+        }
+        continue;
+      }
+      _ctrl(entry.key).text = entry.value;
+    }
+    _hasAutofill = extracted.isNotEmpty;
+  }
+
+  Widget _formField(
+    String key,
     String label, {
     Widget? prefixIcon,
     TextInputType? keyboard,
     String? example,
+    bool required = true,
     bool Function(String)? valid,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 13),
@@ -1382,7 +1464,8 @@ class _AccountOpeningState extends State<AccountOpening> {
         ),
         const SizedBox(height: 8),
         TextFormField(
-          initialValue: details[label],
+          key: ValueKey(key),
+          controller: _ctrl(key),
           decoration: InputDecoration(
             hintText: example,
             prefixIcon: prefixIcon,
@@ -1398,25 +1481,40 @@ class _AccountOpeningState extends State<AccountOpening> {
             ),
           ),
           keyboardType: keyboard,
-          onSaved: (value) => details[label] = value?.trim() ?? '',
-          validator: (value) =>
-              (valid?.call(value?.trim() ?? '') ??
-                  (value?.trim().isNotEmpty == true))
-              ? null
-              : 'Vérifiez ce champ.',
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (required && text.isEmpty) {
+              return 'Ce champ est obligatoire.';
+            }
+            if (valid != null && !valid(text)) {
+              return 'Vérifiez ce champ.';
+            }
+            return null;
+          },
         ),
       ],
     ),
   );
 
-  Map<String, String> get personalInformation => {
-    'first_name': details['Prénom'] ?? '',
-    'last_name': details['Nom'] ?? '',
-    'mobile': details['Numéro de mobile'] ?? '',
-    'email': details['Adresse e-mail'] ?? '',
-    'wilaya': wilaya,
-    'account_type': savings ? 'savings' : 'current',
-  };
+  Map<String, String> get personalInformation {
+    final map = <String, String>{
+      'first_name': _ctrl('first_name').text.trim(),
+      'last_name': _ctrl('last_name').text.trim(),
+      'mobile': _ctrl('mobile').text.trim(),
+      'email': _ctrl('email').text.trim(),
+      'address_line': _ctrl('address_line').text.trim(),
+      'commune': _ctrl('commune').text.trim(),
+      'postal_code': _ctrl('postal_code').text.trim(),
+      'wilaya': wilaya,
+      'country': 'DZ',
+      'account_type': savings ? 'savings' : 'current',
+    };
+    for (final key in cardIdentityLabels.keys) {
+      final val = _ctrl(key).text.trim();
+      if (val.isNotEmpty) map.putIfAbsent(key, () => val);
+    }
+    return map..removeWhere((_, v) => v.isEmpty);
+  }
 
   Uint8List? get pendingSide => passport
       ? (captures == 0 ? passportPhoto : null)
@@ -1438,10 +1536,16 @@ class _AccountOpeningState extends State<AccountOpening> {
 
   void clearDocumentPhotos() {
     captures = 0;
-    scannedFields = null;
     frontPhoto = null;
     backPhoto = null;
     passportPhoto = null;
+    _lastCardPhoto = null;
+    _hasAutofill = false;
+    wilaya = 'Alger';
+    _wilayaOptions = List<String>.of(_defaultWilayas);
+    for (final key in [..._documentFieldKeys, ...cardIdentityLabels.keys]) {
+      _controllers[key]?.clear();
+    }
   }
 
   /// Connected mode: sends one ID photo (API §8.1). Returns `true` on success.
@@ -1510,508 +1614,636 @@ class _AccountOpeningState extends State<AccountOpening> {
 
   Future<void> advance() async {
     if (uploading || readingCard) return;
-    if (step == 0 && !form.currentState!.validate()) return;
-    if (step == 0) form.currentState!.save();
     final live = _Live.read(context);
-    if (step == 2 && captures < (passport ? 1 : 2)) {
-      final title = passport
-          ? 'Passeport'
-          : captures == 0
-          ? 'Recto du document'
-          : 'Verso du document';
-      var photo = pendingSide;
-      photo ??= await (live == null
-          ? open<Uint8List>(context, _PhotoCapture(title: title))
-          : live.takePhoto(context, title));
-      if (!mounted || photo == null) return;
-      if (mounted) {
+
+    // Step 0: ID & residence capture -> extract OCR + server MRZ for autofill
+    if (step == 0) {
+      if (captures < (passport ? 1 : 2)) {
+        final title = passport
+            ? 'Passeport'
+            : captures == 0
+            ? 'Recto du document'
+            : 'Verso du document';
+        var photo = pendingSide;
+        photo ??= await (live == null
+            ? open<Uint8List>(context, _PhotoCapture(title: title))
+            : live.takePhoto(context, title));
+        if (!mounted || photo == null) return;
         setState(() {
           _lastCardPhoto = photo;
           setCurrentPhoto(photo);
         });
+        if (live != null && !await upload(live, photo)) return;
+        if (mounted) setState(() => captures++);
+        return;
       }
-      if (live != null && !await upload(live, photo)) return;
-      if (mounted) setState(() => captures++);
-      return;
-    }
-    if (step == 2) {
+
       setState(() => readingCard = true);
+      Map<String, String> merged = {};
       try {
-        scannedFields ??= await readCardFields([
+        final deviceFields = await readCardFields([
           if (passport && passportPhoto != null) passportPhoto!,
           if (!passport && frontPhoto != null) frontPhoto!,
           if (!passport && backPhoto != null) backPhoto!,
         ]);
+        final mrzFields = _extractServerMrzFields(kyc?.documentMetadata);
+        merged = {...mrzFields, ...deviceFields};
       } finally {
         if (mounted) setState(() => readingCard = false);
       }
       if (!mounted) return;
+      setState(() {
+        _applyExtractedFields(merged);
+        step = 1;
+      });
+      return;
+    }
+
+    // Step 1: Pre-filled identity, residence address & contact details
+    if (step == 1) {
+      if (!form.currentState!.validate()) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => step = 2);
+      return;
+    }
+
+    // Step 2: SMS verification -> Biometric challenge
+    if (step == 2) {
       final restart = await open<bool>(
         context,
-        AddressVerificationScreen(
+        BiometricVerification(
           kycSessionId: kyc?.id,
-          personalInformation: {...personalInformation, ...scannedFields!},
-          readAnyFields: scannedFields!.isNotEmpty,
+          personalInformation: personalInformation,
         ),
       );
-      // A rejected or expired dossier cannot continue: start a new one.
       if (mounted && restart == true) {
         setState(() {
           kyc = null;
           clearDocumentPhotos();
+          step = 0;
         });
       }
-      return;
     }
-
-    setState(() => step++);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      actions: const [beaHeaderLogo],
-      title: Text(
-        step == 2 ? 'Vérification d’identité' : 'Ouverture de compte',
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: ink,
+  Widget build(BuildContext context) {
+    final extraIdExpanded = cardIdentityLabels.keys
+        .skip(2)
+        .any((k) => _ctrl(k).text.trim().isNotEmpty);
+    return Scaffold(
+      appBar: AppBar(
+        actions: const [beaHeaderLogo],
+        title: Text(
+          step == 0 ? 'Vérification d’identité' : 'Ouverture de compte',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: ink,
+          ),
+        ),
+        centerTitle: true,
+        leading: BackButton(
+          onPressed: () {
+            if (step == 0) {
+              Navigator.pop(context);
+            } else if (!uploading && !readingCard) {
+              setState(() => step--);
+            }
+          },
         ),
       ),
-      centerTitle: true,
-      leading: BackButton(
-        onPressed: () {
-          if (step == 0) {
-            Navigator.pop(context);
-          } else {
-            if (!uploading && !readingCard) setState(() => step--);
-          }
-        },
-      ),
-    ),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(23, 0, 23, 12),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                for (int i = 0; i < 5; i++)
-                  Expanded(
-                    child: AnimatedContainer(
-                      duration: motionDuration(context),
-                      height: 4,
-                      margin: const EdgeInsets.only(right: 4),
-                      decoration: BoxDecoration(
-                        color: i <= step ? teal : const Color(0xffe8edf2),
-                        borderRadius: BorderRadius.circular(6),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(23, 0, 23, 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  for (int i = 0; i < 4; i++)
+                    Expanded(
+                      child: AnimatedContainer(
+                        duration: motionDuration(context),
+                        height: 4,
+                        margin: const EdgeInsets.only(right: 4),
+                        decoration: BoxDecoration(
+                          color: i <= step ? teal : const Color(0xffe8edf2),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
                       ),
                     ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(child: caption('Étape ${step + 1} sur 4')),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: caption(
+                      const [
+                        'Pièce d’identité',
+                        'Informations',
+                        'SMS',
+                      ][step],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 9),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(child: caption('Étape ${step + 1} sur 5')),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: caption(
-                    const [
-                      'Informations',
-                      'SMS',
-                      'Pièce d’identité',
-                      'Adresse',
-                      'Biométrie',
-                    ][step],
-                  ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: Reveal(
-                change: (step, captures),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  children: [
-                    Offstage(
-                      offstage: step != 0,
-                      child: Form(
-                        key: form,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            heading('Faisons connaissance'),
-                            const SizedBox(height: 8),
-                            caption(
-                              'Ces informations doivent correspondre à votre pièce d’identité.',
+                ],
+              ),
+              Expanded(
+                child: Reveal(
+                  change: (step, captures),
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    children: [
+                      if (step == 0) ...[
+                        DocumentCapture(
+                          captures: captures + (pendingSide == null ? 0 : 1),
+                          pendingUpload: pendingSide != null,
+                          passport: passport,
+                          frontPhoto: frontPhoto,
+                          backPhoto: backPhoto,
+                          passportPhoto: passportPhoto,
+                          onSelect: (v) {
+                            if (v == passport || uploading || readingCard) return;
+                            setState(() {
+                              passport = v;
+                              clearDocumentPhotos();
+                              // All sides of one dossier share a document type.
+                              kyc = null;
+                              uploadError = null;
+                            });
+                          },
+                        ),
+                        if (_Live.of(context) != null) ...[
+                          const SizedBox(height: 14),
+                          if (_lastCardPhoto != null)
+                            _CardScanPreview(
+                              bytes: _lastCardPhoto!,
+                              scanning: uploading,
+                              error: uploadError,
+                              documentMetadata: kyc?.documentMetadata,
                             ),
-                            const SizedBox(height: 20),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: field('Prénom', example: 'Ahmed'),
+                          const SizedBox(height: 10),
+                          caption(
+                            uploading
+                                ? 'Analyse IA et extraction en cours sur le serveur…'
+                                : 'Mode connecté · validation IA réelle activée.',
+                          ),
+                          if (uploadError != null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                uploadError!,
+                                style: const TextStyle(
+                                  color: Color(0xffc63737),
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: field('Nom', example: 'Benali'),
-                                ),
-                              ],
+                              ),
                             ),
-                            field(
-                              'Numéro de mobile',
-                              prefixIcon: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
+                          if (uploadError != null &&
+                              pendingSide != null &&
+                              !uploading)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                setCurrentPhoto(null);
+                                uploadError = null;
+                              }),
+                              child: const Text('Reprendre la photo'),
+                            ),
+                        ],
+                      ],
+                      if (step == 1)
+                        Form(
+                          key: form,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading('Vos informations'),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _hasAutofill
+                                      ? const Color(0xffe6f5ef)
+                                      : const Color(0xfff4f7fb),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: _hasAutofill
+                                        ? const Color(0xffb4e3cd)
+                                        : const Color(0xffdbe4ee),
+                                  ),
                                 ),
                                 child: Row(
-                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Semantics(
-                                      label: 'Algérie',
-                                      image: true,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(3),
-                                        child: SvgPicture.asset(
-                                          'assets/icons/algeria.svg',
-                                          width: 24,
-                                          height: 16,
-                                          excludeFromSemantics: true,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 7),
-                                    const Text(
-                                      '+213',
-                                      style: TextStyle(
-                                        color: ink,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                    Icon(
+                                      _hasAutofill
+                                          ? Icons.auto_awesome
+                                          : Icons.edit_note_outlined,
+                                      color: _hasAutofill ? green : navy,
+                                      size: 20,
                                     ),
                                     const SizedBox(width: 10),
-                                    const SizedBox(
-                                      height: 20,
-                                      child: VerticalDivider(
-                                        width: 1,
-                                        color: Color(0xffd3dfe9),
+                                    Expanded(
+                                      child: Text(
+                                        _hasAutofill
+                                            ? 'Pré-rempli automatiquement depuis votre pièce. Vérifiez et complétez les champs manquants.'
+                                            : 'Vérifiez ou complétez vos informations exactes comme sur votre pièce.',
+                                        style: TextStyle(
+                                          color: _hasAutofill ? ink : muted,
+                                          fontSize: 12.5,
+                                          height: 1.4,
+                                          fontWeight: _hasAutofill
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              example: '661 23 45 45',
-                              keyboard: TextInputType.phone,
-                              valid: (s) => RegExp(
-                                r'^[567][0-9]{8}$',
-                              ).hasMatch(s.replaceAll(' ', '')),
-                            ),
-                            caption(
-                              'Un code de vérification vous sera envoyé par SMS.',
-                            ),
-                            const SizedBox(height: 14),
-                            field(
-                              'Adresse e-mail',
-                              example: 'ahmed.benali@mail.dz',
-                              keyboard: TextInputType.emailAddress,
-                              valid: (s) =>
-                                  RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
-                            ),
-                            DropdownButtonFormField<String>(
-                              initialValue: wilaya,
-                              decoration: const InputDecoration(
-                                labelText: 'Wilaya de résidence',
-                              ),
-                              items: [
-                                for (final name in const [
-                                  'Alger',
-                                  'Oran',
-                                  'Constantine',
-                                  'Annaba',
-                                  'Blida',
-                                  'Sétif',
-                                  'Tlemcen',
-                                  'Béjaïa',
-                                  'Tizi Ouzou',
-                                  'Batna',
-                                ])
-                                  DropdownMenuItem(
-                                    value: name,
-                                    child: Text(name),
-                                  ),
-                              ],
-                              onChanged: (value) =>
-                                  setState(() => wilaya = value ?? wilaya),
-                            ),
-                            const SizedBox(height: 18),
-                            const Text('Type de compte'),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                for (final (value, label, sub) in const [
-                                  (
-                                    false,
-                                    'Compte courant',
-                                    'Opérations du quotidien',
-                                  ),
-                                  (true, 'Compte épargne', 'Faites fructifier'),
-                                ])
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
                                   Expanded(
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        right: value ? 0 : 6,
-                                        left: value ? 6 : 0,
+                                    child: _formField(
+                                      'first_name',
+                                      'Prénom',
+                                      example: 'Ahmed',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _formField(
+                                      'last_name',
+                                      'Nom',
+                                      example: 'Benali',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              _formField(
+                                'address_line',
+                                'Adresse de résidence',
+                                example: '12 rue Didouche Mourad',
+                                keyboard: TextInputType.streetAddress,
+                                prefixIcon: const Icon(Icons.home_outlined),
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: _formField(
+                                      'commune',
+                                      'Commune',
+                                      example: 'Alger Centre',
+                                      prefixIcon: const Icon(
+                                        Icons.location_city_outlined,
                                       ),
-                                      child: InkWell(
-                                        onTap: () =>
-                                            setState(() => savings = value),
-                                        child: Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: value == savings
-                                                ? const Color(0xffeef4fa)
-                                                : Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
-                                            border: Border.all(
-                                              color: value == savings
-                                                  ? navy
-                                                  : const Color(0xffe6ecf3),
-                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    flex: 2,
+                                    child: _formField(
+                                      'postal_code',
+                                      'Code postal',
+                                      example: '16000',
+                                      required: false,
+                                      keyboard: TextInputType.number,
+                                      valid: (s) =>
+                                          s.isEmpty ||
+                                          RegExp(r'^\d{5}$').hasMatch(s),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              DropdownButtonFormField<String>(
+                                initialValue: wilaya,
+                                decoration: const InputDecoration(
+                                  labelText: 'Wilaya de résidence',
+                                ),
+                                items: [
+                                  for (final name in _wilayaOptions)
+                                    DropdownMenuItem(
+                                      value: name,
+                                      child: Text(name),
+                                    ),
+                                ],
+                                onChanged: (value) =>
+                                    setState(() => wilaya = value ?? wilaya),
+                              ),
+                              const SizedBox(height: 10),
+                              ExpansionTile(
+                                title: const Text(
+                                  'Autres informations de la pièce',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                tilePadding: EdgeInsets.zero,
+                                maintainState: true,
+                                initiallyExpanded: extraIdExpanded,
+                                children: [
+                                  for (final entry
+                                      in cardIdentityLabels.entries.skip(2))
+                                    _formField(
+                                      entry.key,
+                                      entry.value,
+                                      required: false,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              _formField(
+                                'mobile',
+                                'Numéro de mobile',
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Semantics(
+                                        label: 'Algérie',
+                                        image: true,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            3,
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                label,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 14,
-                                                ),
+                                          child: SvgPicture.asset(
+                                            'assets/icons/algeria.svg',
+                                            width: 24,
+                                            height: 16,
+                                            excludeFromSemantics: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      const Text(
+                                        '+213',
+                                        style: TextStyle(
+                                          color: ink,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      const SizedBox(
+                                        height: 20,
+                                        child: VerticalDivider(
+                                          width: 1,
+                                          color: Color(0xffd3dfe9),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                example: '661 23 45 45',
+                                keyboard: TextInputType.phone,
+                                valid: (s) => RegExp(
+                                  r'^[567][0-9]{8}$',
+                                ).hasMatch(s.replaceAll(' ', '')),
+                              ),
+                              caption(
+                                'Un code de vérification vous sera envoyé par SMS.',
+                              ),
+                              const SizedBox(height: 14),
+                              _formField(
+                                'email',
+                                'Adresse e-mail',
+                                example: 'ahmed.benali@mail.dz',
+                                keyboard: TextInputType.emailAddress,
+                                valid: (s) =>
+                                    RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text('Type de compte'),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  for (final (value, label, sub) in const [
+                                    (
+                                      false,
+                                      'Compte courant',
+                                      'Opérations du quotidien',
+                                    ),
+                                    (
+                                      true,
+                                      'Compte épargne',
+                                      'Faites fructifier',
+                                    ),
+                                  ])
+                                    Expanded(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          right: value ? 0 : 6,
+                                          left: value ? 6 : 0,
+                                        ),
+                                        child: InkWell(
+                                          onTap: () =>
+                                              setState(() => savings = value),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: value == savings
+                                                  ? const Color(0xffeef4fa)
+                                                  : Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              border: Border.all(
+                                                color: value == savings
+                                                    ? navy
+                                                    : const Color(0xffe6ecf3),
                                               ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                sub,
-                                                style: const TextStyle(
-                                                  color: muted,
-                                                  fontSize: 11,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  label,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  sub,
+                                                  style: const TextStyle(
+                                                    color: muted,
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
+                              CheckboxListTile(
+                                value: terms,
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                onChanged: (value) =>
+                                    setState(() => terms = value ?? false),
+                                title: const Text(
+                                  'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (step == 2) ...[
+                        heading('Vérifiez votre mobile'),
+                        const SizedBox(height: 12),
+                        caption(
+                          _Live.of(context) == null
+                              ? 'Démonstration · Utilisez le code 123456.'
+                              : 'Code SMS simulé : aucun SMS n’est envoyé par le serveur. Utilisez le code 123456.',
+                        ),
+                        const SizedBox(height: 24),
+                        Stack(
+                          children: [
+                            ExcludeSemantics(
+                              child: Row(
+                                children: [
+                                  for (var index = 0; index < 6; index++)
+                                    Expanded(
+                                      child: AnimatedContainer(
+                                        duration: motionDuration(context),
+                                        alignment: Alignment.center,
+                                        height: 56,
+                                        margin: EdgeInsets.only(
+                                          left: index == 0 ? 0 : 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: code.text.length > index
+                                              ? const Color(0xffeef6fc)
+                                              : Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          border: Border.all(
+                                            color:
+                                                index == code.text.length &&
+                                                    codeFocus.hasFocus
+                                                ? teal
+                                                : const Color(0xffdbe4ec),
+                                          ),
+                                        ),
+                                        child: Reveal(
+                                          change: index < code.text.length
+                                              ? code.text[index]
+                                              : null,
+                                          from: const Offset(0, 5),
+                                          child: Text(
+                                            index < code.text.length
+                                                ? '•'
+                                                : '·',
+                                            style: TextStyle(
+                                              fontSize: 23,
+                                              fontWeight: FontWeight.w700,
+                                              color: index < code.text.length
+                                                  ? navy
+                                                  : const Color(0xffa5b4c1),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                            CheckboxListTile(
-                              value: terms,
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              onChanged: (value) =>
-                                  setState(() => terms = value ?? false),
-                              title: const Text(
-                                'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
-                                style: TextStyle(fontSize: 13),
+                            Positioned.fill(
+                              child: TextField(
+                                controller: code,
+                                focusNode: codeFocus,
+                                obscureText: true,
+                                onTap: () => setState(() {}),
+                                autofillHints: const [
+                                  AutofillHints.oneTimeCode,
+                                ],
+                                style: const TextStyle(
+                                  color: Colors.transparent,
+                                ),
+                                showCursor: false,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
+                                onChanged: (_) => setState(() {}),
+                                decoration: const InputDecoration(
+                                  filled: false,
+                                  hintText: 'Code de vérification',
+                                  hintStyle: TextStyle(
+                                    color: Colors.transparent,
+                                  ),
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  border: InputBorder.none,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ),
-                    if (step == 1) ...[
-                      heading('Vérifiez votre mobile'),
-                      const SizedBox(height: 12),
-                      caption(
-                        _Live.of(context) == null
-                            ? 'Démonstration · Utilisez le code 123456.'
-                            : 'Code SMS simulé : aucun SMS n’est envoyé par le serveur. Utilisez le code 123456.',
-                      ),
-                      const SizedBox(height: 24),
-                      Stack(
-                        children: [
-                          ExcludeSemantics(
-                            child: Row(
-                              children: [
-                                for (var index = 0; index < 6; index++)
-                                  Expanded(
-                                    child: AnimatedContainer(
-                                      duration: motionDuration(context),
-                                      alignment: Alignment.center,
-                                      height: 56,
-                                      margin: EdgeInsets.only(
-                                        left: index == 0 ? 0 : 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: code.text.length > index
-                                            ? const Color(0xffeef6fc)
-                                            : Colors.white,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color:
-                                              index == code.text.length &&
-                                                  codeFocus.hasFocus
-                                              ? teal
-                                              : const Color(0xffdbe4ec),
-                                        ),
-                                      ),
-                                      child: Reveal(
-                                        change: index < code.text.length
-                                            ? code.text[index]
-                                            : null,
-                                        from: const Offset(0, 5),
-                                        child: Text(
-                                          index < code.text.length ? '•' : '·',
-                                          style: TextStyle(
-                                            fontSize: 23,
-                                            fontWeight: FontWeight.w700,
-                                            color: index < code.text.length
-                                                ? navy
-                                                : const Color(0xffa5b4c1),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                        if (code.text.length == 6 && code.text != '123456')
+                          const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: Text(
+                              'Code incorrect. Réessayez.',
+                              style: TextStyle(color: Color(0xffc63737)),
                             ),
                           ),
-                          Positioned.fill(
-                            child: TextField(
-                              controller: code,
-                              focusNode: codeFocus,
-                              obscureText: true,
-                              onTap: () => setState(() {}),
-                              autofillHints: const [AutofillHints.oneTimeCode],
-                              style: const TextStyle(color: Colors.transparent),
-                              showCursor: false,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(6),
-                              ],
-                              onChanged: (_) => setState(() {}),
-                              decoration: const InputDecoration(
-                                filled: false,
-                                hintText: 'Code de vérification',
-                                hintStyle: TextStyle(color: Colors.transparent),
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (code.text.length == 6 && code.text != '123456')
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: Text(
-                            'Code incorrect. Réessayez.',
-                            style: TextStyle(color: Color(0xffc63737)),
-                          ),
-                        ),
+                      ],
                     ],
-                    if (step == 2)
-                      DocumentCapture(
-                        captures: captures + (pendingSide == null ? 0 : 1),
-                        pendingUpload: pendingSide != null,
-                        passport: passport,
-                        frontPhoto: frontPhoto,
-                        backPhoto: backPhoto,
-                        passportPhoto: passportPhoto,
-                        onSelect: (v) {
-                          if (v == passport || uploading || readingCard) return;
-                          setState(() {
-                            passport = v;
-                            clearDocumentPhotos();
-                            // All sides of one dossier share a document type.
-                            kyc = null;
-                            uploadError = null;
-                          });
-                        },
-                      ),
-                    if (step == 2 && _Live.of(context) != null) ...[
-                      const SizedBox(height: 14),
-                      if (_lastCardPhoto != null)
-                        _CardScanPreview(
-                          bytes: _lastCardPhoto!,
-                          scanning: uploading,
-                          error: uploadError,
-                          documentMetadata: kyc?.documentMetadata,
-                        ),
-                      const SizedBox(height: 10),
-                      caption(
-                        uploading
-                            ? 'Analyse IA et extraction en cours sur le serveur…'
-                            : 'Mode connecté · validation IA réelle activée.',
-                      ),
-                      if (uploadError != null)
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            uploadError!,
-                            style: const TextStyle(
-                              color: Color(0xffc63737),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      if (uploadError != null &&
-                          pendingSide != null &&
-                          !uploading)
-                        TextButton(
-                          onPressed: () => setState(() {
-                            setCurrentPhoto(null);
-                            uploadError = null;
-                          }),
-                          child: const Text('Reprendre la photo'),
-                        ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            FilledButton(
-              onPressed:
+              FilledButton(
+                onPressed:
+                    [
+                      !uploading && !readingCard,
+                      terms,
+                      code.text == '123456',
+                    ][step]
+                    ? advance
+                    : null,
+                child: Text(
                   [
-                    terms,
-                    code.text == '123456',
-                    !uploading && !readingCard,
-                    true,
-                  ][step]
-                  ? advance
-                  : null,
-              child: Text(
-                [
-                  'Recevoir le code',
-                  'Vérifier le code',
-                  readingCard
-                      ? 'Lecture du document…'
-                      : uploading
-                      ? 'Envoi en cours…'
-                      : pendingSide != null
-                      ? 'Réessayer l’envoi'
-                      : captures >= (passport ? 1 : 2)
-                      ? 'Vérifier mes informations'
-                      : captures == 0
-                      ? (passport
-                            ? 'Capturer la page identité'
-                            : 'Capturer le recto')
-                      : 'Capturer le verso',
-                  'Continuer',
-                ][step],
+                    readingCard
+                        ? 'Lecture du document…'
+                        : uploading
+                        ? 'Envoi en cours…'
+                        : pendingSide != null
+                        ? 'Réessayer l’envoi'
+                        : captures >= (passport ? 1 : 2)
+                        ? 'Vérifier mes informations'
+                        : captures == 0
+                        ? (passport
+                              ? 'Capturer la page identité'
+                              : 'Capturer le recto')
+                        : 'Capturer le verso',
+                    'Recevoir le code',
+                    'Vérifier le code',
+                  ][step],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CardScanPreview extends StatefulWidget {

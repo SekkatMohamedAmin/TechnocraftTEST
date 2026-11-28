@@ -34,11 +34,13 @@ class FakeBank extends BankBackend {
     this.verifyStates = const ['BIOMETRIC_APPROVED'],
     this.stepUp = StepUpStatus.approved,
     this.enrolled = true,
+    this.documentMetadata,
   });
 
   final List<String> verifyStates;
   final StepUpStatus stepUp;
   bool enrolled;
+  final Map<String, dynamic>? documentMetadata;
 
   bool failNextUpload = false;
   int signInCalls = 0, challengeCalls = 0, verifyCalls = 0;
@@ -106,6 +108,7 @@ class FakeBank extends BankBackend {
       permittedNextActions: done
           ? const ['issue_liveness_challenge']
           : const ['upload_document_image'],
+      documentMetadata: done ? documentMetadata : null,
     );
   }
 
@@ -269,28 +272,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Passer'));
     await tester.pumpAndSettle();
-    for (final (index, text) in [
-      'Nadia',
-      'Test',
-      '661234567',
-      'test@example.org',
-    ].indexed) {
-      await tester.enterText(find.byType(TextFormField).at(index), text);
-    }
-    await tester.ensureVisible(find.byType(Checkbox));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox));
-    await tester.pump();
-    await tapText(tester, 'Recevoir le code');
-    await tester.enterText(
-      find.byWidgetPredicate(
-        (w) =>
-            w is TextField && w.decoration?.hintText == 'Code de vérification',
-      ),
-      '123456',
-    );
-    await tester.pump();
-    await tapText(tester, 'Vérifier le code');
   }
 
   Future<void> reachChallenge(WidgetTester tester) async {
@@ -312,7 +293,26 @@ void main() {
       find.byKey(const ValueKey('commune')),
       'Commune corrigée',
     );
-    await tapText(tester, 'Confirmer et continuer');
+    await tester.enterText(find.byKey(const ValueKey('last_name')), 'Test');
+    await tester.enterText(find.byKey(const ValueKey('mobile')), '661234567');
+    await tester.enterText(
+      find.byKey(const ValueKey('email')),
+      'test@example.org',
+    );
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tapText(tester, 'Recevoir le code');
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) =>
+            w is TextField && w.decoration?.hintText == 'Code de vérification',
+      ),
+      '123456',
+    );
+    await tester.pump();
+    await tapText(tester, 'Vérifier le code');
     expect(find.text('Défi de vivacité'), findsOneWidget);
     expect(
       find.textContaining('modèle de démonstration, non validé'),
@@ -344,7 +344,11 @@ void main() {
       expect(find.text('12 rue du Test'), findsNothing);
       expect(find.text('Lina'), findsOneWidget);
       expect(bank.uploads.last.type, DocumentType.passport);
-      await tapText(tester, 'Confirmer et continuer');
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      await tapText(tester, 'Recevoir le code');
       expect(find.text('Ce champ est obligatoire.'), findsWidgets);
       expect(bank.challengeCalls, 0);
     },
@@ -522,7 +526,38 @@ void main() {
     expect(bank.authorized, isEmpty);
     await tester.tap(find.text('Ouvrir un compte'));
     await tester.pumpAndSettle();
-    expect(find.text('Faisons connaissance'), findsOneWidget);
+    expect(find.text('Scannez le recto de votre pièce'), findsOneWidget);
+  });
+
+  testWidgets('document capture happens first and pre-fills info form from OCR and server MRZ', (
+    tester,
+  ) async {
+    final bank = FakeBank(
+      documentMetadata: const {
+        'mrz_data': {
+          'status': 'PARSED',
+          'fields': {
+            'surname': 'BENALI',
+            'given_names': 'NADIA',
+            'document_number': '123456789',
+            'expiry_date': '330309',
+          },
+        },
+      },
+    );
+    await start(tester, bank);
+    await tester.tap(find.textContaining('Commencer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Passer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scannez le recto de votre pièce'), findsOneWidget);
+    await tapText(tester, 'Capturer le recto');
+    await tapText(tester, 'Capturer le verso');
+    await tapText(tester, 'Vérifier mes informations');
+    expect(find.text('Lina'), findsOneWidget); // on-device OCR takes precedence
+    expect(find.text('BENALI'), findsOneWidget); // server MRZ fills missing surname
+    expect(find.text('123456789'), findsOneWidget);
+    expect(find.text('12 rue du Test'), findsOneWidget);
   });
 }
 

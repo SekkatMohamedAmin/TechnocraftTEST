@@ -1,5 +1,9 @@
 # Progress Log
 
+## 2026-11-28 — Coherent ID-First Onboarding & Combined OCR+MRZ Autofill
+- Reordered `AccountOpening` (`lib/onboarding.dart`) into the logical KYC sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (unified form pre-filled from both on-device `readCardFields()` and server `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/connected.dart`, `lib/verification.dart`).
+- Replaced the duplicate post-SMS `AddressVerificationScreen` with `TextEditingController`-backed autofill right inside Étape 2 (resetting document-derived fields cleanly when switching between Carte nationale and Passeport while retaining contact preferences). Updated `lib/preview.dart`, `test/connected_design_test.dart`, and `test/widget_test.dart` (`CustomerNumber` also forwarded to `AccountReady`).
+
 ## 2026-11-28 — Production-Ready Real-Time AI Head-Turn Coaching & Release HTTP Support (`DEC-023`)
 - Fixed release HTTP API error (`INSECURE_API_URL: La version de production exige une URL API HTTPS.`): added `--dart-define=REQUIRE_HTTPS=true` opt-in (`AppConfig.requireHttps`, default `false`) in `lib/core/config/app_config.dart` and `lib/core/network/api_client.dart`, Android `android/app/src/main/res/xml/network_security_config.xml` + `AndroidManifest.xml` cleartext support for LAN/remote test servers, and iOS `NSAllowsLocalNetworking` / ATS updates in `ios/Runner/Info.plist`.
 - Upgraded AI live guidance (`ai/liveness/live_guidance.py`): inspects `QualityAssessor.metrics` directly to emit accurate `CENTER_FACE`, `MOVE_BACK`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LESS`, `LEVEL_HEAD`, `HOLD_STEADY`, `WRONG_DIRECTION`, and normalized `pose_progress`.

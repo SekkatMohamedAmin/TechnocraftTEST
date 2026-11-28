@@ -391,6 +391,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
         builder: (_) => AccountReady(
           dossierId: dossier.dossierId,
           enrolled: dossier.biometricEnrolled,
+          customerNumber: dossier.customerNumber,
         ),
       ),
       (route) => route.isFirst,
@@ -417,7 +418,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
           children: [
             const LinearProgressIndicator(value: 1, color: teal),
             const SizedBox(height: 22),
-            eyebrow('ÉTAPE 5 SUR 5'),
+            eyebrow('ÉTAPE 4 SUR 4'),
             const SizedBox(height: 10),
             ...switch (phase) {
               _BioPhase.failed when approved => [
