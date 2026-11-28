@@ -629,6 +629,7 @@ class RealAIVerificationAdapter:
             step_satisfied=res.step_satisfied,
             hint=res.hint,
             message=res.message,
+            pose_progress=res.pose_progress,
         )
 
     def validate_document_card(self, image_path: Path, side: str) -> dict[str, Any]:

@@ -119,6 +119,30 @@ class DemoBankBackend extends BankBackend {
     stepSatisfied: true,
     hint: 'STEP_COMPLETE',
     message: 'Parfait ! Maintenez cette position…',
+    qualityStatus: 'ACCEPTABLE',
+    poseProgress: 1.0,
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openKycGuidanceSession(
+    String sessionId,
+  ) async => _DemoGuidanceSession(
+    (step, bytes) => guideLivenessFrame(
+      sessionId,
+      targetStep: step,
+      jpegBytes: bytes,
+    ),
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openPaymentGuidanceSession(
+    String verificationId,
+  ) async => _DemoGuidanceSession(
+    (step, bytes) => guideLivenessFrame(
+      verificationId,
+      targetStep: step,
+      jpegBytes: bytes,
+    ),
   );
 
   @override
@@ -203,4 +227,21 @@ class DemoBankBackend extends BankBackend {
       authorizedAt: record.authorizedAt,
     );
   }
+}
+
+class _DemoGuidanceSession implements LivenessGuidanceSession {
+  _DemoGuidanceSession(this._evaluate);
+
+  final Future<LiveGuidance> Function(ChallengeStep step, Uint8List bytes)
+  _evaluate;
+
+  @override
+  Future<LiveGuidance?> evaluate(
+    ChallengeStep targetStep,
+    Uint8List frameBytes, {
+    String contentType = 'image/png',
+  }) => _evaluate(targetStep, frameBytes);
+
+  @override
+  Future<void> close() async {}
 }

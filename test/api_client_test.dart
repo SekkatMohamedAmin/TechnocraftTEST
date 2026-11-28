@@ -135,4 +135,41 @@ void main() {
       );
     },
   );
+
+  test('ApiClient allows remote HTTP URLs when requireHttps is false and resolves WS URIs', () async {
+    final client = ApiClient(
+      baseUrl: 'http://10.80.32.133:8000',
+      requireHttps: false,
+      tokenStore: _MemoryTokenStore(),
+      client: MockClient((request) async {
+        expect(request.url.scheme, 'http');
+        expect(request.url.host, '10.80.32.133');
+        return http.Response(
+          '{"currency":"DZD","balance":"10.00","status":"ACTIVE"}',
+          200,
+        );
+      }),
+    );
+
+    final result = await client.get('/api/v1/wallet');
+    expect(result['balance'], '10.00');
+    expect(
+      client
+          .webSocketUri(
+            '/api/v1/kyc/sessions/kyc_1/liveness/guide',
+            query: {'token': 'abc'},
+          )
+          .toString(),
+      'ws://10.80.32.133:8000/api/v1/kyc/sessions/kyc_1/liveness/guide?token=abc',
+    );
+    final tlsClient = ApiClient(
+      baseUrl: 'https://bea.example.test',
+      requireHttps: true,
+      tokenStore: _MemoryTokenStore(),
+    );
+    expect(
+      tlsClient.webSocketUri('/api/v1/auth/login/lver_1/guide').toString(),
+      'wss://bea.example.test/api/v1/auth/login/lver_1/guide',
+    );
+  });
 }

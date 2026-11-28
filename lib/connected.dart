@@ -126,6 +126,7 @@ class _Live extends ChangeNotifier {
     LivenessChallenge challenge,
     String title, {
     GuideFrameCallback? onGuideFrame,
+    LivenessGuidanceSession? guidanceSession,
   }) =>
       capture.challenge?.call(context, challenge, title) ??
       ChallengeRecorder.record(
@@ -133,6 +134,7 @@ class _Live extends ChangeNotifier {
         challenge,
         title: title,
         onGuideFrame: onGuideFrame,
+        guidanceSession: guidanceSession,
       );
 }
 
@@ -298,16 +300,24 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
       working('Génération du défi par le serveur…');
       final challenge = await bank.issueLivenessChallenge(id);
       if (!mounted) return;
-      final video = await live.recordChallenge(
-        context,
-        challenge,
-        'Défi de vivacité',
-        onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
-          id,
-          targetStep: targetStep,
-          jpegBytes: jpegBytes,
-        ),
-      );
+      final guidance = await bank.openKycGuidanceSession(id);
+      final RecordedVideo? video;
+      try {
+        if (!mounted) return;
+        video = await live.recordChallenge(
+          context,
+          challenge,
+          'Défi de vivacité',
+          guidanceSession: guidance,
+          onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
+            id,
+            targetStep: targetStep,
+            jpegBytes: jpegBytes,
+          ),
+        );
+      } finally {
+        await guidance?.close();
+      }
       if (video == null) {
         show(
           previous == _BioPhase.intro ? _BioPhase.intro : _BioPhase.retry,
@@ -548,11 +558,19 @@ Future<Operation?> _payWithStepUp(
     }
     final challenge = await bank.createPaymentVerification(request);
     if (!context.mounted) return null;
-    final video = await live.recordChallenge(
-      context,
-      challenge,
-      'Vérification du paiement',
-    );
+    final guidance = await bank.openPaymentGuidanceSession(challenge.id);
+    final RecordedVideo? video;
+    try {
+      if (!context.mounted) return null;
+      video = await live.recordChallenge(
+        context,
+        challenge,
+        'Vérification du paiement',
+        guidanceSession: guidance,
+      );
+    } finally {
+      await guidance?.close();
+    }
     if (video == null || !context.mounted) return null;
     final result = await bank.uploadPaymentVideo(challenge.id, video);
     if (!context.mounted) return null;

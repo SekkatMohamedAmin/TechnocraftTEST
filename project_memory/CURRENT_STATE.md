@@ -1,23 +1,20 @@
 # Current State
 
 **Last Updated**: 2026-11-28
-**Current Phase**: Production Staff Operations Portal (`feature/staff-portal-prod`): ABAC + agent provisioning, full search/filter/sort, live onboarding & login SSE telemetry, document/MRZ inspection, threshold calibration tooling, mobile MP4 timestamp fix, and on-device live KYC framing guides (`origin/front` merged).
+**Current Phase**: Production Staff Operations Portal (`feature/staff-portal-prod`): ABAC + agent provisioning, full search/filter/sort, live onboarding & login SSE telemetry, document/MRZ inspection, threshold calibration tooling, mobile MP4 timestamp fix, on-device live KYC framing guides (`origin/front` `cb6daec` merged), and production-ready real-time AI head-turn coaching + HTTP/HTTPS release config.
 
 ## What Currently Works (verified in session on 2026-11-28)
 - **AI Workspace (`ai/.venv`)**:
   - YuNet detection, `QualityAssessor`, SFace embeddings, cosine similarity, `evaluate.py` and the CPU benchmarks.
-  - Fail-closed video decoder (mobile MP4 timestamp advance + pixel/grab/time caps), temporal evidence analyzer, active head-turn challenge (`ai/liveness/active_challenge.py`), MiniFASNetV2/V1SE passive PAD (`ai/models/MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`), ICAO 9303 MRZ OCR (`ai/ocr/`), real-time challenge guidance (`ai/liveness/live_guidance.py`), and consented calibration tooling (`ai/evaluation/calibrate.py`).
-  - Tests: `.\ai\.venv\Scripts\python.exe -m pytest ai/tests -q` -> **155 passed**.
+  - Fail-closed video decoder (mobile MP4 timestamp advance + pixel/grab/time caps), temporal evidence analyzer, active head-turn challenge (`ai/liveness/active_challenge.py`), MiniFASNetV2/V1SE passive PAD (`ai/models/MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`), ICAO 9303 MRZ OCR (`ai/ocr/`), real-time challenge guidance (`ai/liveness/live_guidance.py` using structured `QualityAssessor.metrics`, wrong-direction & excessive-turn guards, and `pose_progress`), and consented calibration tooling (`ai/evaluation/calibrate.py`).
+  - Tests: `.\ai\.venv\Scripts\python.exe -m pytest ai/tests -q` -> **156 passed**.
 - **Backend Workspace (`backend/.venv`)**:
   - PyJWT auth, dev-only `dev-login`, onboarding-scoped JWTs, `BEA-XXXXXXXX` customer accounts, biometric Face ID login (`login_verifications`, 3-attempt lockout).
-  - KYC sessions with Alembic `0001..0010`, ID image upload + best-effort MRZ OCR, active challenge + MiniFASNet passive PAD, real-time live guidance (`POST`/`WS /liveness/guide`), manual-review TTL retention + biometric purge on rejection, enrollment (`biometric_templates`), and payment step-up verification.
+  - KYC sessions with Alembic `0001..0010`, ID image upload + best-effort MRZ OCR, active challenge + MiniFASNet passive PAD, real-time live guidance (`POST` + `WS` across `/kyc/sessions/{id}/liveness/guide`, `/auth/login/{id}/guide`, and `/payments/verifications/{id}/guide`), manual-review TTL retention + biometric purge on rejection, enrollment (`biometric_templates`), and payment step-up verification.
   - **Staff Review Portal (`/api/v1/staff/*`)**: CLI-seeded `ADMIN`/`SUPERVISOR`/`REVIEWER`/`AUDITOR` staff accounts (`python -m app.cli.seed_staff`, `scrypt` + TOTP), ABAC permission guards, agent management, isolated `token_use="staff"` JWTs, SSE `/kyc/queue/stream` and `/telemetry/stream`, full search/filter/sort, `pipeline_result` session detail inspection, approve/reject decisions, audit log viewer, and `ADMIN`-only customer unlock.
-  - Tests: from `backend/`, `.\.venv\Scripts\python.exe -m pytest tests -q` -> **104 passed**; `pip check` -> `No broken requirements found.`
-- **Staff Review Portal Frontend (`staff_portal/`)**:
-  - React + TypeScript + Vite SPA with TOTP login, 5 ABAC-gated operational views (live telemetry, KYC manual-review queue + AI layer inspector, biometric logins, agents & ABAC, and audit log).
-  - Build: `npm run build` (`tsc -b && vite build`) -> **passing**.
+  - Tests: from `backend/`, `.\.venv\Scripts\python.exe -m pytest tests -q` (104 prior tests + new biometric login & payment step-up guidance tests). `staff_portal/` `tsc -b && vite build` passing.
 - **Mobile Workspace (`lib/`, `android/`, `ios/`)**:
-  - Connected mode wired to `/auth/onboarding-session`, active head-turn challenge + live server guidance, biometric login (`createLoginChallenge`/`uploadLoginVideo`/`verifyLogin`/`verifyBiometricLogin`), document capture previews, and on-device live framing guides (Apple Vision / OpenCV card-edge polygon + Google ML Kit face bounds).
+  - Connected mode wired to `/auth/onboarding-session`, active head-turn challenge with live `CameraImage` streaming (pre-recording `startImageStream` + concurrent `startVideoRecording(onAvailable: ...)` PNG/BMP frame encoding over WebSocket with HTTP fallback and AI-confirmed pose dwell/progress HUD), biometric login (`createLoginChallenge`/`uploadLoginVideo`/`verifyLogin`/`verifyBiometricLogin`), payment step-up, document cropping & autofill, and release HTTP support (`AppConfig.requireHttps` opt-in + Android `network_security_config.xml` + iOS ATS local networking).
 - **Default stays fail-closed**: `BEA_LIVENESS_POLICY=strict_pad` keeps the earlier behaviour (no auto-approval, payments rejected).
 
 ## What Does Not Exist / Is Not Started Yet

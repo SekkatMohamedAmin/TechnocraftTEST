@@ -18,7 +18,7 @@ Raw biometric data must be kept **only as long as necessary** for verification a
 - **ID document images & selfie-with-ID**: Stored temporarily in session storage during active KYC onboarding (`kyc_sessions`) and purged/archived per retention policy once the KYC dossier is finalized or the session expires. *(Exact retention window and encryption-at-rest mechanism tracked in `OQ-07`.)*
 - **Biometric templates (`biometric_templates`)**: Only numerical embedding vectors (`model_version`-tagged) are persisted for subsequent login and payment verification—never raw selfie videos.
 - **Minimize transmission & logging**: Never log raw images, raw videos, or unredacted embeddings in application logs.
-- **Secure transport**: Use HTTPS in any non-local environment.
+- **Secure transport**: Use HTTPS in any non-local environment. Mobile `ApiClient` supports `--dart-define=REQUIRE_HTTPS=true` for strict TLS enforcement in public production release builds, while defaulting `REQUIRE_HTTPS=false` (with Android `network_security_config.xml` and iOS ATS local networking exceptions) so local/LAN/demo HTTP servers operate during integration testing.
 
 ## 3. Liveness Honesty & Threat Boundaries (Team Decision — Task 01)
 - A still selfie (including selfie-with-ID) is **not** sufficient evidence of liveness.

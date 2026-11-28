@@ -237,3 +237,12 @@ be shorter than the real one, so the minimum-duration check is not weakened.
 ### Document and address review · 2026-11-28
 
 Detect corners on each full-resolution still before cropping so preview scaling cannot shift the crop. The applicant can adjust the selected corners before confirming. The same colour JPEG supplies the review, upload and on-device text recognition. Applicants correct recognized fields and provide missing details before the biometric challenge. Dossier submission still requires server approval.
+
+## DEC-023 — Production-Ready Real-Time Head-Turn Coaching & Release HTTP Flag (2026-11-28)
+
+- **Context**: Calling `CameraController.takePicture()` during `startVideoRecording()` fails or stalls capture on real phones; `ApiClient` blocked non-HTTPS release URLs (`INSECURE_API_URL`) even for LAN/remote test servers; biometric login and payment step-up lacked live AI guidance.
+- **Decision**:
+  1. Stream downsampled upright PNG (`~280px` short side, `zlib` level 1 / BMP fallback) frames via `startImageStream` (ready) and `startVideoRecording(onAvailable: ...)` (recording) over persistent WebSocket (`STEP:<step>\n<bytes>`) with HTTP POST fallback, extended to KYC, biometric login (`/auth/login/{id}/guide`), and payment step-up (`/payments/verifications/{id}/guide`).
+  2. Drive `ChallengeRecorder` step advancement with sustained AI `stepSatisfied` dwell (`>= 2` confirmations, bounded min/max hold inside `1.9s..12.5s`) and granular `QualityAssessor.metrics` coaching (`MOVE_BACK`, `CENTER_FACE`, `TURN_LESS`, `LEVEL_HEAD`, `WRONG_DIRECTION`, `pose_progress`). Account for iOS `captureVideoOutput.isVideoMirrored = true` vs Android un-mirrored frames.
+  3. Add opt-in `--dart-define=REQUIRE_HTTPS=true` (`AppConfig.requireHttps`, default `false`) plus Android `network_security_config.xml` and iOS ATS local-networking exceptions so release APKs connect cleanly to HTTP test/LAN/remote servers while preserving strict HTTPS opt-in.
+- **Security boundary**: Live guidance remains strictly UX coaching and never authorizes onboarding, login, or payments.

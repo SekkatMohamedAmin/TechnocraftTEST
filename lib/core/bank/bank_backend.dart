@@ -52,6 +52,12 @@ abstract class BankBackend {
     required ChallengeStep targetStep,
     required Uint8List jpegBytes,
   }) async => null;
+  Future<LivenessGuidanceSession?> openKycGuidanceSession(
+    String sessionId,
+  ) async => null;
+  Future<LivenessGuidanceSession?> openPaymentGuidanceSession(
+    String verificationId,
+  ) async => null;
   Future<KycSession> uploadLivenessVideo(
     String sessionId, {
     required String challengeId,
@@ -154,11 +160,27 @@ class LiveGuidance {
     required this.stepSatisfied,
     required this.hint,
     required this.message,
+    this.qualityStatus = 'UNKNOWN',
+    this.detectedPose,
+    this.poseProgress = 0.0,
   });
   final bool faceDetected;
   final bool stepSatisfied;
   final String hint;
   final String message;
+  final String qualityStatus;
+  final String? detectedPose;
+  final double poseProgress;
+}
+
+/// Real-time AI guidance streaming session (WebSocket primary + HTTP fallback).
+abstract class LivenessGuidanceSession {
+  Future<LiveGuidance?> evaluate(
+    ChallengeStep targetStep,
+    Uint8List frameBytes, {
+    String contentType = 'image/png',
+  });
+  Future<void> close();
 }
 
 class DossierSubmission {

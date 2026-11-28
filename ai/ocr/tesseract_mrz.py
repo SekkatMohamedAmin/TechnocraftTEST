@@ -44,17 +44,21 @@ def find_tesseract_cmd() -> Optional[str]:
     return None
 
 
-def _preprocess_mrz_band(image: np.ndarray, *, bottom_fraction: float) -> np.ndarray:
+def _preprocess_variants(image: np.ndarray, *, bottom_fraction: float) -> list[np.ndarray]:
     h, w = image.shape[:2]
     y0 = max(0, int(h * (1.0 - bottom_fraction)))
     roi = image[y0:h, 0:w]
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
-    if gray.shape[1] < 1000:
-        scale = max(2, int(round(1200 / max(1, gray.shape[1]))))
+    if gray.shape[1] < 1200:
+        scale = max(2, int(round(1400 / max(1, gray.shape[1]))))
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-    blur = cv2.GaussianBlur(gray, (3, 3), 0)
-    _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    return thresh
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    blur = cv2.GaussianBlur(clahe, (3, 3), 0)
+    _, otsu = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    adaptive = cv2.adaptiveThreshold(
+        blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 11
+    )
+    return [adaptive, otsu, clahe]
 
 
 def _run_tesseract(cmd: str, image: np.ndarray, timeout_seconds: float = 10.0) -> str:
@@ -104,21 +108,21 @@ def extract_mrz_from_image(image_path: str | Path) -> MRZExtractionResult:
         )
 
     best_partial: Optional[MRZFields] = None
-    for fraction in (0.45, 1.0):
-        band = _preprocess_mrz_band(image, bottom_fraction=fraction)
-        try:
-            text = _run_tesseract(cmd, band)
-        except Exception as exc:
-            return MRZExtractionResult(status="ERROR", detail=f"Tesseract OCR failed: {exc}")
-        parsed = parse_mrz_lines(text)
-        if parsed is not None:
-            if parsed.checksum_valid:
-                return MRZExtractionResult(
-                    status="PARSED",
-                    detail=f"Extracted {parsed.format} MRZ with valid ICAO 9303 check digits.",
-                    fields=parsed,
-                )
-            best_partial = best_partial or parsed
+    for fraction in (0.45, 0.65, 1.0):
+        for band in _preprocess_variants(image, bottom_fraction=fraction):
+            try:
+                text = _run_tesseract(cmd, band)
+            except Exception as exc:
+                return MRZExtractionResult(status="ERROR", detail=f"Tesseract OCR failed: {exc}")
+            parsed = parse_mrz_lines(text)
+            if parsed is not None:
+                if parsed.checksum_valid:
+                    return MRZExtractionResult(
+                        status="PARSED",
+                        detail=f"Extracted {parsed.format} MRZ with valid ICAO 9303 check digits.",
+                        fields=parsed,
+                    )
+                best_partial = best_partial or parsed
 
     if best_partial is not None:
         return MRZExtractionResult(

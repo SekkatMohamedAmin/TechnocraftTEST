@@ -66,7 +66,7 @@ Per PDF Section 5.3, `ai/` must be independently executable and testable:
 - **OCR is secondary (P2)** and must NOT block the core biometric pipeline.
 
 ## 5. Real-Time Active-Challenge Guidance (`ai/liveness/live_guidance.py`)
-- `evaluate_live_guidance_frame()` reuses `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio()`, and `classify_pose()` on individual preview frames during recording.
-- Returns UX coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LEFT` / `TURN_RIGHT` / `FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`) with user-facing messages.
-- Exposed via `POST /api/v1/kyc/sessions/{session_id}/liveness/guide` and `WS /api/v1/kyc/sessions/{session_id}/liveness/guide`, and consumed by `ChallengeRecorder` in Flutter.
-- **Security boundary**: Live guidance is strictly UX coaching so users capture usable video on the first attempt; it never replaces the server-side video verification (`PUT .../liveness/video` + `POST .../biometric/verify`).
+- `evaluate_live_guidance_frame()` reuses `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio()`, and `classify_pose()` on individual preview frames during both pre-recording framing and active recording.
+- Inspects `QualityAssessor.metrics` (`face_visibility_boundary`, `relative_face_size`, `bbox_dimensions`, `illumination_brightness`, `sharpness_laplacian`, `pose_roll_deg`, `pose_yaw_proxy`) and computes `pose_progress` (`0.0..1.0`) to emit granular coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `CENTER_FACE`, `MOVE_CLOSER`, `MOVE_BACK`, `IMPROVE_LIGHTING`, `LEVEL_HEAD`, `TURN_LESS`, `WRONG_DIRECTION`, `HOLD_STEADY`, `TURN_LEFT` / `TURN_RIGHT` / `FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`).
+- Exposed via WebSocket + HTTP fallback on all 3 challenge flows (`KYC` `/api/v1/kyc/sessions/{id}/liveness/guide`, `Biometric Login` `/api/v1/auth/login/{id}/guide`, `Payment Step-Up` `/api/v1/payments/verifications/{id}/guide`) and consumed by `ChallengeRecorder` via `CameraImage` streaming (pre-recording `startImageStream` and simultaneous `startVideoRecording(onAvailable: ...)`).
+- **Security boundary**: Live guidance is strictly UX coaching so users capture usable video on the first attempt; it never replaces the server-side video verification (`PUT .../video` + `/verify`).

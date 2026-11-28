@@ -12,15 +12,22 @@ class ApiClient {
   ApiClient({
     required TokenStore tokenStore,
     this.baseUrl = AppConfig.apiBaseUrl,
+    this.requireHttps = AppConfig.requireHttps,
     http.Client? client,
     this.onUnauthorized,
   }) : _tokenStore = tokenStore,
        _client = client ?? http.Client();
 
   final String baseUrl;
+  final bool requireHttps;
   final TokenStore _tokenStore;
   final http.Client _client;
   final Future<void> Function()? onUnauthorized;
+
+  Future<String?> readAccessToken() async {
+    final (token, _) = await _tokenStore.readSession();
+    return token;
+  }
 
   bool _isUnauthenticatedEndpoint(String path) =>
       path == '/api/v1/auth/dev-login' ||
@@ -84,7 +91,7 @@ class ApiClient {
       );
     }
     final uri = origin.resolve(path);
-    if (kReleaseMode && uri.scheme != 'https') {
+    if (kReleaseMode && requireHttps && uri.scheme != 'https') {
       throw const ApiException(
         statusCode: 0,
         code: 'INSECURE_API_URL',
@@ -93,6 +100,13 @@ class ApiClient {
     }
     if (query == null || query.isEmpty) return uri;
     return uri.replace(queryParameters: {...uri.queryParameters, ...query});
+  }
+
+  /// Resolves a WebSocket endpoint (`ws://` for `http`, `wss://` for `https`)
+  /// using the same origin and TLS policy checks as HTTP calls.
+  Uri webSocketUri(String path, {Map<String, String>? query}) {
+    final resolved = _resolve(path, query);
+    return resolved.replace(scheme: resolved.scheme == 'https' ? 'wss' : 'ws');
   }
 
   Future<Map<String, dynamic>> _send(

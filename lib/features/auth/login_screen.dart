@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/bea_logo.dart';
 import '../../app/theme.dart';
 import '../../app/motion.dart';
+import '../../core/bank/api_bank_backend.dart';
 import '../../core/bank/bank_backend.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
@@ -53,11 +54,21 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       final challenge = _parseChallenge(challengeJson);
       if (!mounted) return;
-      final video = await ChallengeRecorder.record(
-        context,
-        challenge,
-        title: 'Connexion sécurisée',
+      final guidance = ApiBankBackend.openLoginGuidanceSession(
+        widget.api,
+        challenge.id,
       );
+      final RecordedVideo? video;
+      try {
+        video = await ChallengeRecorder.record(
+          context,
+          challenge,
+          title: 'Connexion sécurisée',
+          guidanceSession: guidance,
+        );
+      } finally {
+        await guidance.close();
+      }
       if (video == null || !mounted) return;
       if (challenge.maxVideoBytes case final max?
           when video.bytes.length > max) {
