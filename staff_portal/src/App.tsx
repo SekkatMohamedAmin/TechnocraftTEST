@@ -743,7 +743,7 @@ export default function App() {
                           );
                         })}
 
-                        {repro && (
+                        {repro && Boolean(repro.python_version) && (
                           <div className="diag-banner">
                             <strong>Pipeline Reproducibility:</strong> Python {String(repro.python_version)} · OpenCV{" "}
                             {String(repro.opencv_version)} · Models Verified:{" "}

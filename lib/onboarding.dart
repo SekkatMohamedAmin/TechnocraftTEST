@@ -1736,6 +1736,8 @@ class _CardScanPreviewState extends State<_CardScanPreview>
         widget.documentMetadata?['card_validations'] as Map<String, dynamic>?;
     final frontVal = validations?['front'] as Map<String, dynamic>?;
     final rawBox = frontVal?['portrait_bbox'] as List<dynamic>?;
+    final mrz = widget.documentMetadata?['mrz_data'] as Map<String, dynamic>?;
+    final mrzFields = mrz?['fields'] as Map<String, dynamic>?;
     final confirmed = !widget.scanning && widget.error == null && validations != null;
     final borderColor = widget.error != null
         ? const Color(0xffc63737)
@@ -1813,6 +1815,45 @@ class _CardScanPreviewState extends State<_CardScanPreview>
             ),
           ),
         ),
+        if (confirmed && mrz != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xfff8fafc),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xffdbe3ee)),
+            ),
+            child: mrzFields != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MRZ extraite (${mrzFields['format'] ?? 'ICAO'}) · '
+                        '${mrzFields['checksum_valid'] == true ? 'Checksum valide ✓' : 'Checksum à vérifier'}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: navy,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${mrzFields['surname'] ?? ''} ${mrzFields['given_names'] ?? ''} · '
+                        'N° ${mrzFields['document_number'] ?? '-'} · '
+                        'Né(e): ${mrzFields['date_of_birth'] ?? '-'} · '
+                        'Exp: ${mrzFields['expiry_date'] ?? '-'}',
+                        style: const TextStyle(fontSize: 12, color: ink),
+                      ),
+                    ],
+                  )
+                : Text(
+                    'MRZ (${mrz['status'] ?? 'UNAVAILABLE'}) : ${mrz['detail'] ?? ''}',
+                    style: const TextStyle(fontSize: 12, color: muted),
+                  ),
+          ),
+        ],
       ],
     );
   }

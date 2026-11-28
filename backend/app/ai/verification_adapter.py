@@ -30,6 +30,7 @@ import numpy as np
 from ai.detection.face_detector import FaceDetector, load_image
 from ai.liveness.live_guidance import evaluate_live_guidance_frame
 from ai.liveness.passive_pad import PassiveAntiSpoofing
+from ai.models.manifest import capture_reproducibility_metadata
 from ai.pipeline.biometric_pipeline import (
     BiometricModels,
     PipelineResult,
@@ -370,6 +371,10 @@ class RealAIVerificationAdapter:
                 selfie_quality=self._quality_assessor,
                 document_quality=document_quality_assessor(),
                 pad=pad,
+                reproducibility=capture_reproducibility_metadata(
+                    self.cfg.pad_model_dir,
+                    pad_enabled=pad is not None,
+                ),
             )
         return self._models
 

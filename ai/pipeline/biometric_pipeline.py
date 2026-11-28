@@ -219,7 +219,10 @@ def _detect_crop_align(
     # Face Detection
     t0 = time.perf_counter()
     if face is None:
-        detection = detection or models.detector.detect(image, target_size=DETECT_SIZE, resize_mode="aspect_dynamic")
+        if detection is None:
+            detection = models.detector.detect(image, target_size=DETECT_SIZE, resize_mode="aspect_dynamic")
+            if document and detection.status == "NO_FACE":
+                detection = models.detector.detect(image, target_size=None, resize_mode="aspect_dynamic")
         if document:
             face, note = select_document_face(detection, image, models.recognizer, match_threshold)
             if face is not None:
