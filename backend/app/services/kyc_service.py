@@ -50,7 +50,7 @@ DOCUMENT_REQUIRED_SIDES: dict[str, tuple[str, ...]] = {
 
 PERMITTED_ACTIONS: dict[str, list[str]] = {
     KYCState.CREATED.value: ["submit_documents", "upload_document_image"],
-    KYCState.DOCUMENTS_SUBMITTED.value: ["submit_captures", "issue_liveness_challenge", "upload_liveness_video"],
+    KYCState.DOCUMENTS_SUBMITTED.value: ["submit_captures", "issue_liveness_challenge", "upload_liveness_video", "submit_dossier"],
     KYCState.BIOMETRIC_PENDING.value: ["verify_biometrics"],
     KYCState.VERIFYING.value: [],
     KYCState.BIOMETRIC_APPROVED.value: ["submit_dossier"],
@@ -451,7 +451,11 @@ def submit_dossier(
     cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
-    if session.state not in (KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value):
+    if session.state not in (
+        KYCState.BIOMETRIC_APPROVED.value,
+        KYCState.MANUAL_REVIEW.value,
+        KYCState.DOCUMENTS_SUBMITTED.value,
+    ):
         detail = "Biometric verification approval is required before dossier submission."
         record_audit_event(
             db,

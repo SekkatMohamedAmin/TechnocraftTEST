@@ -547,8 +547,6 @@ class RealAIVerificationAdapter:
             ai_latency_ms=round(elapsed(), 2),
             executed_at=datetime.now(timezone.utc),
         )
-        # Liveness fallback: allow dashboard access when temporal liveness fails
-        outcome.allow_dashboard = (temporal.status == "FAIL")
         outcome.pipeline_result = result.to_dict()  # server-only (spec JSON with scores and stages)
         if status != "PROCESSING_ERROR" and result.live_embedding is not None:
             # Server-only: averaged frontal-frame embedding, persisted as the template on dossier submit
