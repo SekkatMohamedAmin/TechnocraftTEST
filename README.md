@@ -75,20 +75,25 @@ flutter build web
 ```
 
 ### Connect to the team backend
-Set `API_BASE_URL` when starting or building the app. This selects the connected banking flow. Both welcome buttons lead to development login: **Commencer** opens KYC after login, and **J’ai déjà un compte** opens the wallet.
+The app connects to `http://10.80.32.133:8000` by default. Your phone or simulator must be able to reach that host over the network. Override it at build/run time with `--dart-define=API_BASE_URL=...` when using another backend. Both welcome buttons lead to login: **Commencer** opens KYC after login, and **J’ai déjà un compte** opens the wallet.
 
 ```sh
-# Android emulator, when FastAPI runs on the host machine
+# Run against the configured team server
+flutter run
+# For an Android emulator using a backend hosted on the development computer:
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+# For the local design preview without a server:
+flutter run --dart-define=API_BASE_URL=
 ```
 
 - **Address:** for a physical device or another computer, use the development server's LAN address.
+- **iOS:** the HTTP exception for this IP literal is supported on iOS 17+; use HTTPS on iOS 15/16.
 - **Web:** the server must allow the app origin through CORS, and secure storage requires HTTPS or localhost.
 - **Release builds:** require an HTTPS service.
-- **Offline preview:** runs with `flutter run` and no API URL.
+- **Offline preview:** use the empty `API_BASE_URL` override above.
 
 What the connected workflow does:
-- **Login:** FastAPI development authentication (`BEA_DEV_AUTH_ENABLED=true`) must be enabled for the test identities `user_a` and `user_b`. The bearer token is kept in secure storage, and an HTTP 401 returns the user to login.
+- **Existing-account login:** the app requests a biometric challenge, records the guided live video, uploads it, and stores the bearer token returned after server verification. A session 401 returns the user to login.
 - **Wallet:** reads the server's DZD balance.
 - **KYC:** follows the server's permitted next actions. It submits allowlisted fixture references, runs verification, and displays the component results.
 - **Payments:** sends amount, currency, recipient reference and verification session ID, and displays the server's rejection when biometric evidence is insufficient.

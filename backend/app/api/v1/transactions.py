@@ -1,4 +1,4 @@
-"""Transaction security pipeline API (DEC-022): QR payments and transfers between users.
+"""Transaction security pipeline API (DEC-025): QR payments and transfers between users.
 
 Flow: create intent -> face verification (challenge here, video at PUT /payments/verifications/{id}/video)
 -> OTP if required -> confirm -> receipt.

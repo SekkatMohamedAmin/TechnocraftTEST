@@ -49,5 +49,6 @@ flutter {
 }
 
 dependencies {
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
 }

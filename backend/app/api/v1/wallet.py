@@ -1,4 +1,4 @@
-"""Simulated wallet API v1: balance, transaction history and the personal receive QR (DEC-022)."""
+"""Simulated wallet API v1: balance, transaction history and the personal receive QR (DEC-025)."""
 
 from __future__ import annotations
 

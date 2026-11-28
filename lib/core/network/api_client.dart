@@ -12,15 +12,29 @@ class ApiClient {
   ApiClient({
     required TokenStore tokenStore,
     this.baseUrl = AppConfig.apiBaseUrl,
+    this.requireHttps = AppConfig.requireHttps,
     http.Client? client,
     this.onUnauthorized,
   }) : _tokenStore = tokenStore,
        _client = client ?? http.Client();
 
   final String baseUrl;
+  final bool requireHttps;
   final TokenStore _tokenStore;
   final http.Client _client;
   final Future<void> Function()? onUnauthorized;
+
+  Future<String?> readAccessToken() async {
+    final (token, _) = await _tokenStore.readSession();
+    return token;
+  }
+
+  bool _isUnauthenticatedEndpoint(String path) =>
+      path == '/api/v1/auth/dev-login' ||
+      path == '/api/v1/auth/onboarding-session' ||
+      path == '/api/v1/auth/login/challenge' ||
+      path == '/api/v1/auth/login/verify' ||
+      path.startsWith('/api/v1/auth/login/');
 
   Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
       _send('GET', path, query: query);
@@ -77,7 +91,7 @@ class ApiClient {
       );
     }
     final uri = origin.resolve(path);
-    if (kReleaseMode && uri.scheme != 'https') {
+    if (kReleaseMode && requireHttps && uri.scheme != 'https') {
       throw const ApiException(
         statusCode: 0,
         code: 'INSECURE_API_URL',
@@ -86,6 +100,13 @@ class ApiClient {
     }
     if (query == null || query.isEmpty) return uri;
     return uri.replace(queryParameters: {...uri.queryParameters, ...query});
+  }
+
+  /// Resolves a WebSocket endpoint (`ws://` for `http`, `wss://` for `https`)
+  /// using the same origin and TLS policy checks as HTTP calls.
+  Uri webSocketUri(String path, {Map<String, String>? query}) {
+    final resolved = _resolve(path, query);
+    return resolved.replace(scheme: resolved.scheme == 'https' ? 'wss' : 'ws');
   }
 
   Future<Map<String, dynamic>> _send(
@@ -113,13 +134,9 @@ class ApiClient {
       }
       headers['Content-Type'] = contentType;
     }
-    final isPublicAuthPath =
-        path == '/api/v1/auth/dev-login' ||
-        path == '/api/v1/auth/onboarding-session' ||
-        path == '/api/v1/auth/login/challenge' ||
-        path == '/api/v1/auth/login/verify' ||
-        (path.startsWith('/api/v1/auth/login/') && path.endsWith('/video'));
-    if (!isPublicAuthPath && token != null && token.isNotEmpty) {
+    if (!_isUnauthenticatedEndpoint(path) &&
+        token != null &&
+        token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
 
@@ -132,22 +149,22 @@ class ApiClient {
       if (bytes != null) request.bodyBytes = bytes;
       final streamed = await _client.send(request).timeout(limit);
       final response = await http.Response.fromStream(streamed).timeout(limit);
-      if (response.statusCode == 401) {
+      final isAuthEndpoint = _isUnauthenticatedEndpoint(path);
+      final decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : _decodeBody(response.body);
+      if (response.statusCode == 401 && !isAuthEndpoint) {
         final (activeToken, _) = await _tokenStore.readSession();
         if (token != null && activeToken == token) {
           await _tokenStore.clear();
           await onUnauthorized?.call();
         }
-        throw _toException(401, {});
       }
-      final decoded = response.body.isEmpty
-          ? <String, dynamic>{}
-          : _decodeBody(response.body);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return decoded;
       }
-      throw _toException(response.statusCode, decoded);
+      throw _toException(response.statusCode, decoded, path: path);
     } on ApiException {
       rethrow;
     } on TimeoutException {
@@ -177,13 +194,19 @@ class ApiClient {
     throw const FormatException('Expected JSON object.');
   }
 
-  ApiException _toException(int status, Map<String, dynamic> body) {
+  ApiException _toException(
+    int status,
+    Map<String, dynamic> body, {
+    required String path,
+  }) {
     // FastAPI validation errors use `detail`; the project's BackendError handler
     // uses `error`. Support both without displaying raw backend internals.
     final payload = body['error'] ?? body['detail'];
     final code = payload is Map ? '${payload['code'] ?? 'REQUEST_FAILED'}' : '';
     final safeMessage = switch (status) {
       400 => 'Demande invalide. Vérifiez les informations et réessayez.',
+      401 when path.startsWith('/api/v1/auth/login/') =>
+        'La connexion biométrique a été refusée. Recommencez la vérification.',
       401 => 'Session expirée. Veuillez vous reconnecter.',
       403 => 'Cette opération n’est pas autorisée pour votre compte.',
       404 => 'Service ou dossier introuvable. Vérifiez la configuration.',

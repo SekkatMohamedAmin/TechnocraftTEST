@@ -54,59 +54,100 @@ class _BeaStartupState extends State<BeaStartup> {
 class _BeaLoadingScreen extends StatelessWidget {
   const _BeaLoadingScreen({super.key});
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xfff7fafc),
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -.45),
-          radius: 1.15,
-          colors: [Color(0xffeaf5fb), Color(0xfff7fafc), Colors.white],
-          stops: [0, .55, 1],
-        ),
-      ),
-      child: SafeArea(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 1700),
-                curve: Curves.easeInOutCubic,
-                child: const BeaLogo(size: 124),
-                builder: (context, progress, logo) => Opacity(
-                  opacity: progress,
-                  child: Transform.scale(
-                    scale: .92 + .08 * Curves.easeOutCubic.transform(progress),
-                    child: logo,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'BANQUE EXTÉRIEURE D’ALGÉRIE',
-                style: TextStyle(
-                  color: navy,
-                  fontSize: 11,
-                  letterSpacing: 1.3,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 46),
-              const _SlowStartupIndicator(),
-              const SizedBox(height: 14),
-              const Text(
-                'Préparation de votre espace sécurisé…',
-                style: TextStyle(color: muted, fontSize: 13),
-              ),
+  Widget _background(Alignment center, Widget child) => Stack(
+    fit: StackFit.expand,
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: center,
+            radius: 1.15,
+            colors: const [
+              Color(0xffdff5fa),
+              Color(0xffedf6fb),
+              Color(0xfff7fafc),
+              Colors.white,
             ],
+            stops: const [0, .28, .68, 1],
           ),
         ),
       ),
-    ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(.95, .85),
+            radius: .8,
+            colors: [Color(0x1c00a9ce), Color(0x0000a9ce)],
+          ),
+        ),
+      ),
+      child,
+    ],
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final content = SafeArea(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 1700),
+              curve: Curves.easeInOutCubic,
+              child: const BeaLogo(size: 124),
+              builder: (context, progress, logo) => Opacity(
+                opacity: progress,
+                child: Transform.scale(
+                  scale: .92 + .08 * Curves.easeOutCubic.transform(progress),
+                  child: logo,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'BANQUE EXTÉRIEURE D’ALGÉRIE',
+              style: TextStyle(
+                color: navy,
+                fontSize: 11,
+                letterSpacing: 1.3,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 46),
+            const _SlowStartupIndicator(),
+            const SizedBox(height: 14),
+            const Text(
+              'Préparation de votre espace sécurisé…',
+              style: TextStyle(color: muted, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Scaffold(
+        backgroundColor: const Color(0xfff7fafc),
+        body: _background(const Alignment(0, -.45), content),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xfff7fafc),
+      body: MirrorAnimationBuilder<Alignment>(
+        tween: AlignmentTween(
+          begin: const Alignment(0, -.45),
+          end: const Alignment(.14, -.24),
+        ),
+        duration: const Duration(seconds: 7),
+        curve: Curves.easeInOutSine,
+        builder: (context, center, child) => _background(center, child!),
+        child: content,
+      ),
+    );
+  }
 }
 
 class _SlowStartupIndicator extends StatefulWidget {
@@ -154,6 +195,15 @@ class Intro extends StatefulWidget {
 
 class _IntroState extends State<Intro> {
   int step = 0;
+
+  void _openLogin() {
+    final onLogin = widget.onLogin;
+    if (onLogin != null) {
+      onLogin();
+      return;
+    }
+    open(context, const AccountLogin());
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -221,7 +271,7 @@ class _IntroState extends State<Intro> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BeaLogo(size: 64),
+                    const BeaLogo(size: 64, heroTag: beaBrandHeroTag),
                     const SizedBox(height: 12),
                     Reveal(
                       delay: const Duration(milliseconds: 55),
@@ -330,9 +380,7 @@ class _IntroState extends State<Intro> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onPressed:
-                                  widget.onLogin ??
-                                  () => open(context, const SignIn()),
+                              onPressed: _openLogin,
                               child: const Text('J’ai déjà un compte'),
                             ),
                           ),
@@ -393,7 +441,7 @@ class _IntroState extends State<Intro> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           BackButton(onPressed: () => setState(() => step--)),
-                          const BeaLogo(size: 36),
+                          const BeaLogo(size: 36, heroTag: beaBrandHeroTag),
                           TextButton(
                             onPressed:
                                 widget.onStart ??
@@ -649,6 +697,172 @@ class _ConstrainedCopy extends StatelessWidget {
   );
 }
 
+class AccountLogin extends StatefulWidget {
+  const AccountLogin({super.key});
+
+  @override
+  State<AccountLogin> createState() => _AccountLoginState();
+}
+
+class _AccountLoginState extends State<AccountLogin> {
+  final _formKey = GlobalKey<FormState>();
+  final _identifier = TextEditingController();
+  bool _working = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_working || !_formKey.currentState!.validate()) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final live = _Live.read(context);
+    if (live == null) {
+      setState(() => _error = 'La connexion biométrique nécessite le serveur.');
+      return;
+    }
+    setState(() {
+      _working = true;
+      _error = null;
+    });
+    try {
+      final challenge = await live.bank.createLoginChallenge(
+        _identifier.text.trim(),
+      );
+      if (!mounted) return;
+      final video = await live.recordChallenge(
+        context,
+        challenge,
+        'Connexion sécurisée',
+      );
+      if (video == null || !mounted) return;
+      await live.bank.uploadLoginVideo(challenge.id, video);
+      await live.bank.verifyLogin(challenge.id);
+      live.sessionExpired = false;
+      unawaited(live.refresh());
+      if (mounted) enterBank(context);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Connexion impossible. Réessayez.');
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(actions: const [beaHeaderLogo]),
+    body: SafeArea(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: AutofillGroup(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const IconArrival(
+                      child: Icon(
+                        Icons.lock_person_outlined,
+                        color: navy,
+                        size: 42,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    heading('Connectez-vous', size: 28),
+                    const SizedBox(height: 9),
+                    caption(
+                      'Saisissez votre identifiant client pour démarrer la vérification biométrique.',
+                    ),
+                    const SizedBox(height: 26),
+                    TextFormField(
+                      controller: _identifier,
+                      enabled: !_working,
+                      keyboardType: TextInputType.text,
+                      textCapitalization: TextCapitalization.none,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.username],
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: const InputDecoration(
+                        labelText: 'Identifiant client',
+                        hintText: 'Identifiant client',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      validator: (value) {
+                        final identifier = value?.trim() ?? '';
+                        if (identifier.isEmpty) {
+                          return 'Saisissez votre identifiant.';
+                        }
+                        if (identifier.length < 2 || identifier.length > 255) {
+                          return 'L’identifiant doit contenir entre 2 et 255 caractères.';
+                        }
+                        return null;
+                      },
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xffa73539)),
+                          )
+                          .animate(key: ValueKey(_error))
+                          .shakeX(
+                            duration: const Duration(milliseconds: 360),
+                            hz: 3,
+                            amount: 4,
+                          ),
+                    ],
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _working ? null : _submit,
+                      icon: _working
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.arrow_forward),
+                      label: Text(
+                        _working
+                            ? 'Vérification…'
+                            : 'Continuer avec mon visage',
+                      ),
+                    ),
+                    if (_Live.read(context) == null) ...[
+                      const SizedBox(height: 16),
+                      const Text(
+                        'La connexion biométrique est disponible lorsque le serveur bancaire est connecté.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class SignIn extends StatefulWidget {
   const SignIn({super.key});
   @override
@@ -820,7 +1034,10 @@ class _SignInState extends State<SignIn> {
     try {
       final live = _Live.of(context);
       if (live != null) {
-        await live.bank.signIn();
+        if (!await live.bank.hasSession()) {
+          if (mounted) await open<void>(context, const AccountLogin());
+          return;
+        }
         live.sessionExpired = false;
         unawaited(live.refresh());
       }
@@ -873,7 +1090,13 @@ class _SignInState extends State<SignIn> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
-                Text(_error!, textAlign: TextAlign.center),
+                Text(_error!, textAlign: TextAlign.center)
+                    .animate(key: ValueKey(_error))
+                    .shakeX(
+                      duration: const Duration(milliseconds: 360),
+                      hz: 3,
+                      amount: 4,
+                    ),
               ],
             ],
           ),
@@ -1052,11 +1275,20 @@ class _SignInState extends State<SignIn> {
                     if (_error != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Color(0xffa73539)),
-                        ),
+                        child:
+                            Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xffa73539),
+                                  ),
+                                )
+                                .animate(key: ValueKey(_error))
+                                .shakeX(
+                                  duration: const Duration(milliseconds: 360),
+                                  hz: 3,
+                                  amount: 4,
+                                ),
                       ),
                     if (_Live.of(context) != null) ...[
                       const Padding(
@@ -1096,44 +1328,6 @@ class _SignInState extends State<SignIn> {
   );
 }
 
-/// `+213` field prefix with the Algerian flag (account opening, transfers).
-Widget algeriaPhonePrefix() => Padding(
-  padding: const EdgeInsets.symmetric(horizontal: 12),
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Semantics(
-        label: 'Algérie',
-        image: true,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: SvgPicture.asset(
-            'assets/icons/algeria.svg',
-            width: 24,
-            height: 16,
-            excludeFromSemantics: true,
-          ),
-        ),
-      ),
-      const SizedBox(width: 7),
-      const Text(
-        '+213',
-        style: TextStyle(color: ink, fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(width: 10),
-      const SizedBox(
-        height: 20,
-        child: VerticalDivider(width: 1, color: Color(0xffd3dfe9)),
-      ),
-    ],
-  ),
-);
-
-/// National mobile number after `+213` (5, 6 or 7 then 8 digits); spaces
-/// are ignored.
-bool isAlgerianMobile(String value) =>
-    RegExp(r'^[567][0-9]{8}$').hasMatch(value.replaceAll(' ', ''));
-
 class AccountOpening extends StatefulWidget {
   const AccountOpening({super.key, this.initialStep = 0});
   final int initialStep;
@@ -1142,35 +1336,122 @@ class AccountOpening extends StatefulWidget {
 }
 
 class _AccountOpeningState extends State<AccountOpening> {
+  static const _defaultWilayas = [
+    'Alger',
+    'Oran',
+    'Constantine',
+    'Annaba',
+    'Blida',
+    'Sétif',
+    'Tlemcen',
+    'Béjaïa',
+    'Tizi Ouzou',
+    'Batna',
+  ];
+
+  static const _documentFieldKeys = [
+    'address_line',
+    'commune',
+    'postal_code',
+    'first_name',
+    'last_name',
+  ];
+
   final form = GlobalKey<FormState>();
   final code = TextEditingController();
   final codeFocus = FocusNode();
-  late int step = widget.initialStep;
+  final _controllers = <String, TextEditingController>{};
+
+  late int step = widget.initialStep.clamp(0, 2);
   int captures = 0;
   bool passport = false;
+  Uint8List? frontPhoto;
+  Uint8List? backPhoto;
+  Uint8List? passportPhoto;
   bool terms = false;
   bool savings = false;
   String wilaya = 'Alger';
+  List<String> _wilayaOptions = List<String>.of(_defaultWilayas);
 
-  /// Connected mode: form values sent as `personal_information` on submit.
-  final details = <String, String>{};
   KycSession? kyc;
+  bool readingCard = false;
+  bool _hasAutofill = false;
   bool uploading = false;
   String? uploadError;
   Uint8List? _lastCardPhoto;
+
+  TextEditingController _ctrl(String key) =>
+      _controllers.putIfAbsent(key, TextEditingController.new);
 
   @override
   void dispose() {
     codeFocus.dispose();
     code.dispose();
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  Widget field(
+  String _formatMrzDate(Object? raw) {
+    final s = '${raw ?? ''}'.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(s)) return s;
+    return '${s.substring(4, 6)}/${s.substring(2, 4)}/${s.substring(0, 2)}';
+  }
+
+  Map<String, String> _extractServerMrzFields(Map<String, dynamic>? metadata) {
+    final mrz = metadata?['mrz_data'];
+    if (mrz is! Map<String, dynamic>) return const {};
+    final fields = mrz['fields'];
+    if (fields is! Map<String, dynamic>) return const {};
+    final out = <String, String>{};
+    void put(String targetKey, Object? val) {
+      final text = val?.toString().trim() ?? '';
+      if (text.isNotEmpty) out[targetKey] = text;
+    }
+
+    put('last_name', fields['surname']);
+    put('first_name', fields['given_names']);
+    put('document_number', fields['document_number']);
+    put('nationality', fields['nationality']);
+    put('sex', fields['sex']);
+    if (fields['date_of_birth'] != null) {
+      put('birth_date', _formatMrzDate(fields['date_of_birth']));
+    }
+    if (fields['expiry_date'] != null) {
+      put('expiry_date', _formatMrzDate(fields['expiry_date']));
+    }
+    return out;
+  }
+
+  void _applyExtractedFields(Map<String, String> extracted) {
+    for (final entry in extracted.entries) {
+      if (entry.key == 'wilaya') {
+        final rawW = entry.value.trim();
+        if (rawW.isNotEmpty) {
+          final match = _wilayaOptions.firstWhere(
+            (w) => w.toLowerCase() == rawW.toLowerCase(),
+            orElse: () => rawW,
+          );
+          if (!_wilayaOptions.contains(match)) {
+            _wilayaOptions = [..._wilayaOptions, match];
+          }
+          wilaya = match;
+        }
+        continue;
+      }
+      _ctrl(entry.key).text = entry.value;
+    }
+    _hasAutofill = extracted.isNotEmpty;
+  }
+
+  Widget _formField(
+    String key,
     String label, {
     Widget? prefixIcon,
     TextInputType? keyboard,
     String? example,
+    bool required = true,
     bool Function(String)? valid,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 13),
@@ -1183,8 +1464,10 @@ class _AccountOpeningState extends State<AccountOpening> {
         ),
         const SizedBox(height: 8),
         TextFormField(
-          initialValue: example,
+          key: ValueKey(key),
+          controller: _ctrl(key),
           decoration: InputDecoration(
+            hintText: example,
             prefixIcon: prefixIcon,
             prefixIconConstraints: const BoxConstraints(minHeight: 40),
             focusedBorder: OutlineInputBorder(
@@ -1198,25 +1481,72 @@ class _AccountOpeningState extends State<AccountOpening> {
             ),
           ),
           keyboardType: keyboard,
-          onSaved: (value) => details[label] = value?.trim() ?? '',
-          validator: (value) =>
-              (valid?.call(value?.trim() ?? '') ??
-                  (value?.trim().isNotEmpty == true))
-              ? null
-              : 'Vérifiez ce champ.',
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (required && text.isEmpty) {
+              return 'Ce champ est obligatoire.';
+            }
+            if (valid != null && !valid(text)) {
+              return 'Vérifiez ce champ.';
+            }
+            return null;
+          },
         ),
       ],
     ),
   );
 
-  Map<String, String> get personalInformation => {
-    'first_name': details['Prénom'] ?? '',
-    'last_name': details['Nom'] ?? '',
-    'mobile': details['Numéro de mobile'] ?? '',
-    'email': details['Adresse e-mail'] ?? '',
-    'wilaya': wilaya,
-    'account_type': savings ? 'savings' : 'current',
-  };
+  Map<String, String> get personalInformation {
+    final map = <String, String>{
+      'first_name': _ctrl('first_name').text.trim(),
+      'last_name': _ctrl('last_name').text.trim(),
+      'mobile': _ctrl('mobile').text.trim(),
+      'email': _ctrl('email').text.trim(),
+      'address_line': _ctrl('address_line').text.trim(),
+      'commune': _ctrl('commune').text.trim(),
+      'postal_code': _ctrl('postal_code').text.trim(),
+      'wilaya': wilaya,
+      'country': 'DZ',
+      'account_type': savings ? 'savings' : 'current',
+    };
+    for (final key in cardIdentityLabels.keys) {
+      final val = _ctrl(key).text.trim();
+      if (val.isNotEmpty) map.putIfAbsent(key, () => val);
+    }
+    return map..removeWhere((_, v) => v.isEmpty);
+  }
+
+  Uint8List? get pendingSide => passport
+      ? (captures == 0 ? passportPhoto : null)
+      : switch (captures) {
+          0 => frontPhoto,
+          1 => backPhoto,
+          _ => null,
+        };
+
+  void setCurrentPhoto(Uint8List? photo) {
+    if (passport) {
+      passportPhoto = photo;
+    } else if (captures == 0) {
+      frontPhoto = photo;
+    } else {
+      backPhoto = photo;
+    }
+  }
+
+  void clearDocumentPhotos() {
+    captures = 0;
+    frontPhoto = null;
+    backPhoto = null;
+    passportPhoto = null;
+    _lastCardPhoto = null;
+    _hasAutofill = false;
+    wilaya = 'Alger';
+    _wilayaOptions = List<String>.of(_defaultWilayas);
+    for (final key in [..._documentFieldKeys, ...cardIdentityLabels.keys]) {
+      _controllers[key]?.clear();
+    }
+  }
 
   /// Connected mode: sends one ID photo (API §8.1). Returns `true` on success.
   Future<bool> upload(_Live live, Uint8List photo) async {
@@ -1269,10 +1599,13 @@ class _AccountOpeningState extends State<AccountOpening> {
           // An expired session cannot take the remaining side: restart.
           if (e.statusCode == 410) {
             kyc = null;
-            captures = 0;
+            clearDocumentPhotos();
           }
         });
       }
+      return false;
+    } catch (_) {
+      if (mounted) setState(() => uploadError = 'L’envoi a échoué. Réessayez.');
       return false;
     } finally {
       if (mounted) setState(() => uploading = false);
@@ -1280,29 +1613,62 @@ class _AccountOpeningState extends State<AccountOpening> {
   }
 
   Future<void> advance() async {
-    if (step == 0 && !form.currentState!.validate()) return;
-    if (step == 0) form.currentState!.save();
+    if (uploading || readingCard) return;
     final live = _Live.read(context);
-    if (step == 2 && captures < (passport ? 1 : 2)) {
-      final title = passport
-          ? 'Passeport'
-          : captures == 0
-          ? 'Recto du document'
-          : 'Verso du document';
-      final photo = live == null
-          ? await open<Uint8List>(context, _PhotoCapture(title: title))
-          : await live.takePhoto(context, title);
-      if (!mounted || photo == null) return;
-      if (mounted) setState(() => _lastCardPhoto = photo);
-      if (live != null && !await upload(live, photo)) return;
-      if (mounted) setState(() => captures++);
-      return;
-    }
-    if (step == 2) {
-      if (live == null) {
-        open(context, const BiometricVerification());
+
+    // Step 0: ID & residence capture -> extract OCR + server MRZ for autofill
+    if (step == 0) {
+      if (captures < (passport ? 1 : 2)) {
+        final title = passport
+            ? 'Passeport'
+            : captures == 0
+            ? 'Recto du document'
+            : 'Verso du document';
+        var photo = pendingSide;
+        photo ??= await (live == null
+            ? open<Uint8List>(context, _PhotoCapture(title: title))
+            : live.takePhoto(context, title));
+        if (!mounted || photo == null) return;
+        setState(() {
+          _lastCardPhoto = photo;
+          setCurrentPhoto(photo);
+        });
+        if (live != null && !await upload(live, photo)) return;
+        if (mounted) setState(() => captures++);
         return;
       }
+
+      setState(() => readingCard = true);
+      Map<String, String> merged = {};
+      try {
+        final deviceFields = await readCardFields([
+          if (passport && passportPhoto != null) passportPhoto!,
+          if (!passport && frontPhoto != null) frontPhoto!,
+          if (!passport && backPhoto != null) backPhoto!,
+        ]);
+        final mrzFields = _extractServerMrzFields(kyc?.documentMetadata);
+        merged = {...mrzFields, ...deviceFields};
+      } finally {
+        if (mounted) setState(() => readingCard = false);
+      }
+      if (!mounted) return;
+      setState(() {
+        _applyExtractedFields(merged);
+        step = 1;
+      });
+      return;
+    }
+
+    // Step 1: Pre-filled identity, residence address & contact details
+    if (step == 1) {
+      if (!form.currentState!.validate()) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => step = 2);
+      return;
+    }
+
+    // Step 2: SMS verification -> Biometric challenge
+    if (step == 2) {
       final restart = await open<bool>(
         context,
         BiometricVerification(
@@ -1310,392 +1676,574 @@ class _AccountOpeningState extends State<AccountOpening> {
           personalInformation: personalInformation,
         ),
       );
-      // A rejected or expired dossier cannot continue: start a new one.
       if (mounted && restart == true) {
         setState(() {
           kyc = null;
-          captures = 0;
+          clearDocumentPhotos();
+          step = 0;
         });
       }
-      return;
     }
-
-    setState(() => step++);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      actions: const [beaHeaderLogo],
-      title: Text(
-        step == 2 ? 'Vérification d’identité' : 'Ouverture de compte',
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: ink,
+  Widget build(BuildContext context) {
+    final extraIdExpanded = cardIdentityLabels.keys
+        .skip(2)
+        .any((k) => _ctrl(k).text.trim().isNotEmpty);
+    return Scaffold(
+      appBar: AppBar(
+        actions: const [beaHeaderLogo],
+        title: Text(
+          step == 0 ? 'Vérification d’identité' : 'Ouverture de compte',
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: ink,
+          ),
+        ),
+        centerTitle: true,
+        leading: BackButton(
+          onPressed: () {
+            if (step == 0) {
+              Navigator.pop(context);
+            } else if (!uploading && !readingCard) {
+              setState(() => step--);
+            }
+          },
         ),
       ),
-      centerTitle: true,
-      leading: BackButton(
-        onPressed: () {
-          if (step == 0) {
-            Navigator.pop(context);
-          } else {
-            setState(() => step--);
-          }
-        },
-      ),
-    ),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(23, 0, 23, 12),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                for (int i = 0; i < 4; i++)
-                  Expanded(
-                    child: AnimatedContainer(
-                      duration: motionDuration(context),
-                      height: 4,
-                      margin: const EdgeInsets.only(right: 4),
-                      decoration: BoxDecoration(
-                        color: i <= step ? teal : const Color(0xffe8edf2),
-                        borderRadius: BorderRadius.circular(6),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(23, 0, 23, 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  for (int i = 0; i < 4; i++)
+                    Expanded(
+                      child: AnimatedContainer(
+                        duration: motionDuration(context),
+                        height: 4,
+                        margin: const EdgeInsets.only(right: 4),
+                        decoration: BoxDecoration(
+                          color: i <= step ? teal : const Color(0xffe8edf2),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
                       ),
                     ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(child: caption('Étape ${step + 1} sur 4')),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: caption(
+                      const [
+                        'Pièce d’identité',
+                        'Informations',
+                        'SMS',
+                      ][step],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 9),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(child: caption('Étape ${step + 1} sur 4')),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: caption(
-                    const [
-                      'Informations',
-                      'SMS',
-                      'Pièce d’identité',
-                      'Biométrie',
-                    ][step],
-                  ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: Reveal(
-                change: (step, captures),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  children: [
-                    Offstage(
-                      offstage: step != 0,
-                      child: Form(
-                        key: form,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            heading('Faisons connaissance'),
-                            const SizedBox(height: 8),
-                            caption(
-                              'Ces informations doivent correspondre à votre pièce d’identité.',
+                ],
+              ),
+              Expanded(
+                child: Reveal(
+                  change: (step, captures),
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    children: [
+                      if (step == 0) ...[
+                        DocumentCapture(
+                          captures: captures + (pendingSide == null ? 0 : 1),
+                          pendingUpload: pendingSide != null,
+                          passport: passport,
+                          frontPhoto: frontPhoto,
+                          backPhoto: backPhoto,
+                          passportPhoto: passportPhoto,
+                          onSelect: (v) {
+                            if (v == passport || uploading || readingCard) return;
+                            setState(() {
+                              passport = v;
+                              clearDocumentPhotos();
+                              // All sides of one dossier share a document type.
+                              kyc = null;
+                              uploadError = null;
+                            });
+                          },
+                        ),
+                        if (_Live.of(context) != null) ...[
+                          const SizedBox(height: 14),
+                          if (_lastCardPhoto != null)
+                            _CardScanPreview(
+                              bytes: _lastCardPhoto!,
+                              scanning: uploading,
+                              error: uploadError,
+                              documentMetadata: kyc?.documentMetadata,
                             ),
-                            const SizedBox(height: 20),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: field('Prénom', example: 'Ahmed'),
+                          const SizedBox(height: 10),
+                          caption(
+                            uploading
+                                ? 'Analyse IA et extraction en cours sur le serveur…'
+                                : 'Mode connecté · validation IA réelle activée.',
+                          ),
+                          if (uploadError != null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                uploadError!,
+                                style: const TextStyle(
+                                  color: Color(0xffc63737),
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: field('Nom', example: 'Benali'),
-                                ),
-                              ],
-                            ),
-                            field(
-                              'Numéro de mobile',
-                              prefixIcon: algeriaPhonePrefix(),
-                              example: '661 23 45 45',
-                              keyboard: TextInputType.phone,
-                              valid: isAlgerianMobile,
-                            ),
-                            caption(
-                              'Un code de vérification vous sera envoyé par SMS.',
-                            ),
-                            const SizedBox(height: 14),
-                            field(
-                              'Adresse e-mail',
-                              example: 'ahmed.benali@mail.dz',
-                              keyboard: TextInputType.emailAddress,
-                              valid: (s) =>
-                                  RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
-                            ),
-                            DropdownButtonFormField<String>(
-                              initialValue: wilaya,
-                              decoration: const InputDecoration(
-                                labelText: 'Wilaya de résidence',
                               ),
-                              items: [
-                                for (final name in const [
-                                  'Alger',
-                                  'Oran',
-                                  'Constantine',
-                                  'Annaba',
-                                  'Blida',
-                                  'Sétif',
-                                  'Tlemcen',
-                                  'Béjaïa',
-                                  'Tizi Ouzou',
-                                  'Batna',
-                                ])
-                                  DropdownMenuItem(
-                                    value: name,
-                                    child: Text(name),
-                                  ),
-                              ],
-                              onChanged: (value) =>
-                                  setState(() => wilaya = value ?? wilaya),
                             ),
-                            const SizedBox(height: 18),
-                            const Text('Type de compte'),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                for (final (value, label, sub) in const [
-                                  (
-                                    false,
-                                    'Compte courant',
-                                    'Opérations du quotidien',
+                          if (uploadError != null &&
+                              pendingSide != null &&
+                              !uploading)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                setCurrentPhoto(null);
+                                uploadError = null;
+                              }),
+                              child: const Text('Reprendre la photo'),
+                            ),
+                        ],
+                      ],
+                      if (step == 1)
+                        Form(
+                          key: form,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading('Vos informations'),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _hasAutofill
+                                      ? const Color(0xffe6f5ef)
+                                      : const Color(0xfff4f7fb),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: _hasAutofill
+                                        ? const Color(0xffb4e3cd)
+                                        : const Color(0xffdbe4ee),
                                   ),
-                                  (true, 'Compte épargne', 'Faites fructifier'),
-                                ])
-                                  Expanded(
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        right: value ? 0 : 6,
-                                        left: value ? 6 : 0,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _hasAutofill
+                                          ? Icons.auto_awesome
+                                          : Icons.edit_note_outlined,
+                                      color: _hasAutofill ? green : navy,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _hasAutofill
+                                            ? 'Pré-rempli automatiquement depuis votre pièce. Vérifiez et complétez les champs manquants.'
+                                            : 'Vérifiez ou complétez vos informations exactes comme sur votre pièce.',
+                                        style: TextStyle(
+                                          color: _hasAutofill ? ink : muted,
+                                          fontSize: 12.5,
+                                          height: 1.4,
+                                          fontWeight: _hasAutofill
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                        ),
                                       ),
-                                      child: InkWell(
-                                        onTap: () =>
-                                            setState(() => savings = value),
-                                        child: Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color: value == savings
-                                                ? const Color(0xffeef4fa)
-                                                : Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
-                                            border: Border.all(
-                                              color: value == savings
-                                                  ? navy
-                                                  : const Color(0xffe6ecf3),
-                                            ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _formField(
+                                      'first_name',
+                                      'Prénom',
+                                      example: 'Ahmed',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _formField(
+                                      'last_name',
+                                      'Nom',
+                                      example: 'Benali',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              _formField(
+                                'address_line',
+                                'Adresse de résidence',
+                                example: '12 rue Didouche Mourad',
+                                keyboard: TextInputType.streetAddress,
+                                prefixIcon: const Icon(Icons.home_outlined),
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: _formField(
+                                      'commune',
+                                      'Commune',
+                                      example: 'Alger Centre',
+                                      prefixIcon: const Icon(
+                                        Icons.location_city_outlined,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    flex: 2,
+                                    child: _formField(
+                                      'postal_code',
+                                      'Code postal',
+                                      example: '16000',
+                                      required: false,
+                                      keyboard: TextInputType.number,
+                                      valid: (s) =>
+                                          s.isEmpty ||
+                                          RegExp(r'^\d{5}$').hasMatch(s),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              DropdownButtonFormField<String>(
+                                initialValue: wilaya,
+                                decoration: const InputDecoration(
+                                  labelText: 'Wilaya de résidence',
+                                ),
+                                items: [
+                                  for (final name in _wilayaOptions)
+                                    DropdownMenuItem(
+                                      value: name,
+                                      child: Text(name),
+                                    ),
+                                ],
+                                onChanged: (value) =>
+                                    setState(() => wilaya = value ?? wilaya),
+                              ),
+                              const SizedBox(height: 10),
+                              ExpansionTile(
+                                title: const Text(
+                                  'Autres informations de la pièce',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                tilePadding: EdgeInsets.zero,
+                                maintainState: true,
+                                initiallyExpanded: extraIdExpanded,
+                                children: [
+                                  for (final entry
+                                      in cardIdentityLabels.entries.skip(2))
+                                    _formField(
+                                      entry.key,
+                                      entry.value,
+                                      required: false,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              _formField(
+                                'mobile',
+                                'Numéro de mobile',
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Semantics(
+                                        label: 'Algérie',
+                                        image: true,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            3,
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                label,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 14,
-                                                ),
+                                          child: SvgPicture.asset(
+                                            'assets/icons/algeria.svg',
+                                            width: 24,
+                                            height: 16,
+                                            excludeFromSemantics: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      const Text(
+                                        '+213',
+                                        style: TextStyle(
+                                          color: ink,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      const SizedBox(
+                                        height: 20,
+                                        child: VerticalDivider(
+                                          width: 1,
+                                          color: Color(0xffd3dfe9),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                example: '661 23 45 45',
+                                keyboard: TextInputType.phone,
+                                valid: (s) => RegExp(
+                                  r'^[567][0-9]{8}$',
+                                ).hasMatch(s.replaceAll(' ', '')),
+                              ),
+                              caption(
+                                'Un code de vérification vous sera envoyé par SMS.',
+                              ),
+                              const SizedBox(height: 14),
+                              _formField(
+                                'email',
+                                'Adresse e-mail',
+                                example: 'ahmed.benali@mail.dz',
+                                keyboard: TextInputType.emailAddress,
+                                valid: (s) =>
+                                    RegExp(r'^\S+@\S+\.\S+$').hasMatch(s),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text('Type de compte'),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  for (final (value, label, sub) in const [
+                                    (
+                                      false,
+                                      'Compte courant',
+                                      'Opérations du quotidien',
+                                    ),
+                                    (
+                                      true,
+                                      'Compte épargne',
+                                      'Faites fructifier',
+                                    ),
+                                  ])
+                                    Expanded(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          right: value ? 0 : 6,
+                                          left: value ? 6 : 0,
+                                        ),
+                                        child: InkWell(
+                                          onTap: () =>
+                                              setState(() => savings = value),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: value == savings
+                                                  ? const Color(0xffeef4fa)
+                                                  : Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              border: Border.all(
+                                                color: value == savings
+                                                    ? navy
+                                                    : const Color(0xffe6ecf3),
                                               ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                sub,
-                                                style: const TextStyle(
-                                                  color: muted,
-                                                  fontSize: 11,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  label,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14,
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  sub,
+                                                  style: const TextStyle(
+                                                    color: muted,
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
+                              CheckboxListTile(
+                                value: terms,
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                onChanged: (value) =>
+                                    setState(() => terms = value ?? false),
+                                title: const Text(
+                                  'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (step == 2) ...[
+                        heading('Vérifiez votre mobile'),
+                        const SizedBox(height: 12),
+                        caption(
+                          _Live.of(context) == null
+                              ? 'Démonstration · Utilisez le code 123456.'
+                              : 'Code SMS simulé : aucun SMS n’est envoyé par le serveur. Utilisez le code 123456.',
+                        ),
+                        const SizedBox(height: 24),
+                        Stack(
+                          children: [
+                            ExcludeSemantics(
+                              child: Row(
+                                children: [
+                                  for (var index = 0; index < 6; index++)
+                                    Expanded(
+                                      child: AnimatedContainer(
+                                        duration: motionDuration(context),
+                                        alignment: Alignment.center,
+                                        height: 56,
+                                        margin: EdgeInsets.only(
+                                          left: index == 0 ? 0 : 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: code.text.length > index
+                                              ? const Color(0xffeef6fc)
+                                              : Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          border: Border.all(
+                                            color:
+                                                index == code.text.length &&
+                                                    codeFocus.hasFocus
+                                                ? teal
+                                                : const Color(0xffdbe4ec),
+                                          ),
+                                        ),
+                                        child: Reveal(
+                                          change: index < code.text.length
+                                              ? code.text[index]
+                                              : null,
+                                          from: const Offset(0, 5),
+                                          child: Text(
+                                            index < code.text.length
+                                                ? '•'
+                                                : '·',
+                                            style: TextStyle(
+                                              fontSize: 23,
+                                              fontWeight: FontWeight.w700,
+                                              color: index < code.text.length
+                                                  ? navy
+                                                  : const Color(0xffa5b4c1),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                            CheckboxListTile(
-                              value: terms,
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              onChanged: (value) =>
-                                  setState(() => terms = value ?? false),
-                              title: const Text(
-                                'J’accepte les conditions générales et la politique de confidentialité de la BEA.',
-                                style: TextStyle(fontSize: 13),
+                            Positioned.fill(
+                              child: TextField(
+                                controller: code,
+                                focusNode: codeFocus,
+                                obscureText: true,
+                                onTap: () => setState(() {}),
+                                autofillHints: const [
+                                  AutofillHints.oneTimeCode,
+                                ],
+                                style: const TextStyle(
+                                  color: Colors.transparent,
+                                ),
+                                showCursor: false,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
+                                onChanged: (_) => setState(() {}),
+                                decoration: const InputDecoration(
+                                  filled: false,
+                                  hintText: 'Code de vérification',
+                                  hintStyle: TextStyle(
+                                    color: Colors.transparent,
+                                  ),
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  border: InputBorder.none,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ),
-                    if (step == 1) ...[
-                      heading('Vérifiez votre mobile'),
-                      const SizedBox(height: 12),
-                      caption(
-                        _Live.of(context) == null
-                            ? 'Démonstration · Utilisez le code 123456.'
-                            : 'Code SMS simulé : aucun SMS n’est envoyé par le serveur. Utilisez le code 123456.',
-                      ),
-                      const SizedBox(height: 24),
-                      Stack(
-                        children: [
-                          ExcludeSemantics(
-                            child: Row(
-                              children: [
-                                for (var index = 0; index < 6; index++)
-                                  Expanded(
-                                    child: AnimatedContainer(
-                                      duration: motionDuration(context),
-                                      alignment: Alignment.center,
-                                      height: 56,
-                                      margin: EdgeInsets.only(
-                                        left: index == 0 ? 0 : 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: code.text.length > index
-                                            ? const Color(0xffeef6fc)
-                                            : Colors.white,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color:
-                                              index == code.text.length &&
-                                                  codeFocus.hasFocus
-                                              ? teal
-                                              : const Color(0xffdbe4ec),
-                                        ),
-                                      ),
-                                      child: Reveal(
-                                        change: index < code.text.length
-                                            ? code.text[index]
-                                            : null,
-                                        from: const Offset(0, 5),
-                                        child: Text(
-                                          index < code.text.length ? '•' : '·',
-                                          style: TextStyle(
-                                            fontSize: 23,
-                                            fontWeight: FontWeight.w700,
-                                            color: index < code.text.length
-                                                ? navy
-                                                : const Color(0xffa5b4c1),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                        if (code.text.length == 6 && code.text != '123456')
+                          const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: Text(
+                              'Code incorrect. Réessayez.',
+                              style: TextStyle(color: Color(0xffc63737)),
                             ),
                           ),
-                          Positioned.fill(
-                            child: TextField(
-                              controller: code,
-                              focusNode: codeFocus,
-                              obscureText: true,
-                              onTap: () => setState(() {}),
-                              autofillHints: const [AutofillHints.oneTimeCode],
-                              style: const TextStyle(color: Colors.transparent),
-                              showCursor: false,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(6),
-                              ],
-                              onChanged: (_) => setState(() {}),
-                              decoration: const InputDecoration(
-                                filled: false,
-                                hintText: 'Code de vérification',
-                                hintStyle: TextStyle(color: Colors.transparent),
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (code.text.length == 6 && code.text != '123456')
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: Text(
-                            'Code incorrect. Réessayez.',
-                            style: TextStyle(color: Color(0xffc63737)),
-                          ),
-                        ),
+                      ],
                     ],
-                    if (step == 2)
-                      DocumentCapture(
-                        captures: captures,
-                        passport: passport,
-                        onSelect: (v) => setState(() {
-                          passport = v;
-                          captures = 0;
-                          // All sides of one dossier share a document type.
-                          kyc = null;
-                          uploadError = null;
-                        }),
-                      ),
-                    if (step == 2 && _Live.of(context) != null) ...[
-                      const SizedBox(height: 14),
-                      if (_lastCardPhoto != null)
-                        _CardScanPreview(
-                          bytes: _lastCardPhoto!,
-                          scanning: uploading,
-                          error: uploadError,
-                          documentMetadata: kyc?.documentMetadata,
-                        ),
-                      const SizedBox(height: 10),
-                      caption(
-                        uploading
-                            ? 'Analyse IA et extraction en cours sur le serveur…'
-                            : 'Mode connecté · validation IA réelle activée.',
-                      ),
-                      if (uploadError != null)
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            uploadError!,
-                            style: const TextStyle(
-                              color: Color(0xffc63737),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-            FilledButton(
-              onPressed: [terms, code.text == '123456', !uploading, true][step]
-                  ? advance
-                  : null,
-              child: Text(
-                [
-                  'Recevoir le code',
-                  'Vérifier le code',
-                  captures >= (passport ? 1 : 2)
-                      ? 'Continuer'
-                      : captures == 0
-                      ? 'Capturer le recto'
-                      : 'Capturer le verso',
-                  'Continuer',
-                ][step],
+              FilledButton(
+                onPressed:
+                    [
+                      !uploading && !readingCard,
+                      terms,
+                      code.text == '123456',
+                    ][step]
+                    ? advance
+                    : null,
+                child: Text(
+                  [
+                    readingCard
+                        ? 'Lecture du document…'
+                        : uploading
+                        ? 'Envoi en cours…'
+                        : pendingSide != null
+                        ? 'Réessayer l’envoi'
+                        : captures >= (passport ? 1 : 2)
+                        ? 'Vérifier mes informations'
+                        : captures == 0
+                        ? (passport
+                              ? 'Capturer la page identité'
+                              : 'Capturer le recto')
+                        : 'Capturer le verso',
+                    'Recevoir le code',
+                    'Vérifier le code',
+                  ][step],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CardScanPreview extends StatefulWidget {
@@ -1734,6 +2282,8 @@ class _CardScanPreviewState extends State<_CardScanPreview>
         widget.documentMetadata?['card_validations'] as Map<String, dynamic>?;
     final frontVal = validations?['front'] as Map<String, dynamic>?;
     final rawBox = frontVal?['portrait_bbox'] as List<dynamic>?;
+    final mrz = widget.documentMetadata?['mrz_data'] as Map<String, dynamic>?;
+    final mrzFields = mrz?['fields'] as Map<String, dynamic>?;
     final confirmed = !widget.scanning && widget.error == null && validations != null;
     final borderColor = widget.error != null
         ? const Color(0xffc63737)
@@ -1811,6 +2361,45 @@ class _CardScanPreviewState extends State<_CardScanPreview>
             ),
           ),
         ),
+        if (confirmed && mrz != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xfff8fafc),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xffdbe3ee)),
+            ),
+            child: mrzFields != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MRZ extraite (${mrzFields['format'] ?? 'ICAO'}) · '
+                        '${mrzFields['checksum_valid'] == true ? 'Checksum valide ✓' : 'Checksum à vérifier'}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: navy,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${mrzFields['surname'] ?? ''} ${mrzFields['given_names'] ?? ''} · '
+                        'N° ${mrzFields['document_number'] ?? '-'} · '
+                        'Né(e): ${mrzFields['date_of_birth'] ?? '-'} · '
+                        'Exp: ${mrzFields['expiry_date'] ?? '-'}',
+                        style: const TextStyle(fontSize: 12, color: ink),
+                      ),
+                    ],
+                  )
+                : Text(
+                    'MRZ (${mrz['status'] ?? 'UNAVAILABLE'}) : ${mrz['detail'] ?? ''}',
+                    style: const TextStyle(fontSize: 12, color: muted),
+                  ),
+          ),
+        ],
       ],
     );
   }

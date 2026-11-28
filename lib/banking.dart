@@ -219,6 +219,18 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
   DateTimeRange? period;
   int? lastSpent;
   double tabDirection = 1;
+  double _scrollAmount = 0;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final next = (notification.metrics.pixels / 40).clamp(0.0, 1.0).toDouble();
+    if ((next - _scrollAmount).abs() > .025) {
+      setState(() => _scrollAmount = next);
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -258,10 +270,18 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: paper,
     appBar: AppBar(
+      backgroundColor: Color.lerp(
+        Colors.white,
+        const Color(0xfff5f8fc),
+        _scrollAmount,
+      ),
+      surfaceTintColor: Colors.transparent,
+      elevation: 3 * _scrollAmount,
+      shadowColor: navy.withValues(alpha: .12 * _scrollAmount),
       titleSpacing: 24,
       actionsPadding: const EdgeInsets.only(right: 20),
       title: tab == 0
-          ? const BeaLogo(size: 44)
+          ? const BeaLogo(size: 44, heroTag: beaBrandHeroTag)
           : Text(
               tab == 1
                   ? 'Mes comptes'
@@ -270,7 +290,7 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
                   : 'Mon profil',
             ),
       actions: [
-        if (tab != 0) const BeaLogo(size: 36),
+        if (tab != 0) const BeaLogo(size: 36, heroTag: beaBrandHeroTag),
         if (tab == 0) ...[
           // The sample notifications have no server equivalent.
           if (live == null)
@@ -302,144 +322,211 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
           ),
       ],
     ),
-    body: Reveal(
-      change: tab,
-      from: Offset(18 * tabDirection, 0),
-      child: ListView(
-        key: PageStorageKey(tab),
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 32),
-        children: switch (tab) {
-          0 => dashboard(),
-          1 => accountPage(),
-          3 => history(),
-          _ => profile(),
-        },
+    body: NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: Reveal(
+        change: tab,
+        from: Offset(18 * tabDirection, 0),
+        child: ListView(
+          key: PageStorageKey(tab),
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 32),
+          children: switch (tab) {
+            0 => dashboard(),
+            1 => accountPage(),
+            3 => history(),
+            _ => profile(),
+          },
+        ),
       ),
     ),
     bottomNavigationBar: Material(
-      color: Colors.white,
+      color: Colors.transparent,
       elevation: 12,
-      child: SafeArea(
-        top: false,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Row(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .78),
+                    border: Border(
+                      top: BorderSide(
+                        color: Colors.white.withValues(alpha: .85),
+                      ),
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x1f063b70),
+                        blurRadius: 18,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                for (final (i, label, icon) in const [
-                  (0, 'Accueil', Icons.home_outlined),
-                  (1, 'Comptes', Icons.account_balance_wallet_outlined),
-                  (2, 'Payer par QR', Icons.qr_code_scanner),
-                  (3, 'Transactions', Icons.receipt_long_outlined),
-                  (4, 'Profil', Icons.person_outline),
-                ])
-                  Expanded(
-                    child: i == 2
-                        ? Transform.translate(
-                            offset: const Offset(0, -16),
-                            child: Center(
-                              heightFactor: 1,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 5,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x45063b70),
-                                      blurRadius: 15,
-                                      offset: Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                                child: IconButton.filled(
-                                  onPressed: () => select(i),
-                                  tooltip: label,
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: navy,
-                                    foregroundColor: Colors.white,
-                                    minimumSize: const Size.square(56),
-                                  ),
-                                  icon: assetIcon(
-                                    'scan',
-                                    size: 26,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          )
-                        : InkWell(
-                            onTap: () => select(i),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AnimatedSlide(
-                                    duration: motionDuration(context),
-                                    curve: Curves.easeOutCubic,
-                                    offset: tab == i
-                                        ? const Offset(0, -.10)
-                                        : Offset.zero,
-                                    child: i == 1
-                                        ? assetIcon(
-                                            'accounts',
-                                            size: 22,
-                                            color: tab == i ? navy : muted,
-                                          )
-                                        : bankingIcon(
-                                            icon,
-                                            size: 22,
-                                            color: tab == i ? navy : muted,
+                Row(
+                  children: [
+                    for (final (i, label, icon) in const [
+                      (0, 'Accueil', Icons.home_outlined),
+                      (1, 'Comptes', Icons.account_balance_wallet_outlined),
+                      (2, 'Payer par QR', Icons.qr_code_scanner),
+                      (3, 'Transactions', Icons.receipt_long_outlined),
+                      (4, 'Profil', Icons.person_outline),
+                    ])
+                      Expanded(
+                        child: i == 2
+                            ? Transform.translate(
+                                offset: const Offset(0, -16),
+                                child: Center(
+                                  heightFactor: 1,
+                                  child: PressFeedback(
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 5,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x45063b70),
+                                            blurRadius: 15,
+                                            offset: Offset(0, 6),
                                           ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: tab == i ? navy : muted,
+                                        ],
+                                      ),
+                                      child: IconButton.filled(
+                                        onPressed: () => select(i),
+                                        tooltip: label,
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: navy,
+                                          foregroundColor: Colors.white,
+                                          minimumSize: const Size.square(56),
+                                        ),
+                                        icon: assetIcon(
+                                          'scan',
+                                          size: 26,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ],
+                                ),
+                              )
+                            : InkWell(
+                                onTap: () => select(i),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      AnimatedSlide(
+                                        duration: const Duration(
+                                          milliseconds: 300,
+                                        ),
+                                        curve: Curves.easeOutBack,
+                                        offset: tab == i
+                                            ? const Offset(0, -.10)
+                                            : Offset.zero,
+                                        child: AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 300,
+                                          ),
+                                          curve: Curves.easeOutBack,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: tab == i
+                                                ? const Color(0xffeaf6fa)
+                                                : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(
+                                              tab == i ? 14 : 20,
+                                            ),
+                                          ),
+                                          child: AnimatedScale(
+                                            duration: const Duration(
+                                              milliseconds: 300,
+                                            ),
+                                            curve: Curves.easeOutBack,
+                                            scale: tab == i ? 1.08 : 1,
+                                            child: i == 1
+                                                ? assetIcon(
+                                                    'accounts',
+                                                    size: 22,
+                                                    color: tab == i
+                                                        ? navy
+                                                        : muted,
+                                                  )
+                                                : bankingIcon(
+                                                    icon,
+                                                    size: 22,
+                                                    color: tab == i
+                                                        ? navy
+                                                        : muted,
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: tab == i ? navy : muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
+                      ),
+                  ],
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 1,
+                  child: IgnorePointer(
+                    child: AnimatedAlign(
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutBack,
+                      alignment: AlignmentDirectional(-1 + tab * .5, 0),
+                      child: FractionallySizedBox(
+                        widthFactor: .2,
+                        child: Center(
+                          child: Container(
+                            width: 20,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: navy,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                  ),
-              ],
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 1,
-              child: IgnorePointer(
-                child: AnimatedAlign(
-                  duration: motionDuration(context),
-                  curve: Curves.easeOutCubic,
-                  alignment: AlignmentDirectional(-1 + tab * .5, 0),
-                  child: FractionallySizedBox(
-                    widthFactor: .2,
-                    child: Center(
-                      child: Container(
-                        width: 20,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: navy,
-                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );
@@ -526,12 +613,21 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
                           letterSpacing: -1.2,
                         ),
                         children: [
-                          TextSpan(text: amounts[account].split(',').first),
-                          TextSpan(
-                            text: ',${amounts[account].split(',').last}',
-                            style: TextStyle(
-                              fontSize: 22,
-                              color: Colors.white70,
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.baseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: AnimatedAmountText(
+                              value: amounts[account],
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.2,
+                              ),
+                              fractionStyle: const TextStyle(
+                                fontSize: 22,
+                                color: Colors.white70,
+                              ),
                             ),
                           ),
                           TextSpan(
@@ -647,6 +743,7 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
     context: context,
     backgroundColor: Colors.white,
     showDragHandle: true,
+    sheetAnimationStyle: sheetMotion(context),
     builder: (sheet) => StatefulBuilder(
       builder: (context, updateSheet) {
         void read(void Function() change) {
@@ -784,40 +881,62 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
               color: Color(0xffedf1f5),
             ),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            minLeadingWidth: 30,
-            horizontalTitleGap: 10,
-            leading: roundIcon(item.icon, color: item.incoming ? green : navy),
-            title: Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              '${details ? item.detail : item.day} · ${item.time}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: muted, fontSize: 11),
-            ),
-            trailing: Text(
-              item.total,
-              style: TextStyle(
-                fontSize: 12.5,
-                letterSpacing: -.2,
-                color: item.incoming ? green : ink,
-                fontWeight: FontWeight.w800,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                minLeadingWidth: 30,
+                horizontalTitleGap: 10,
+                leading: roundIcon(
+                  item.icon,
+                  color: item.incoming ? green : navy,
+                ),
+                title: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  '${details ? item.detail : item.day} · ${item.time}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: muted, fontSize: 11),
+                ),
+                trailing: Text(
+                  item.total,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    letterSpacing: -.2,
+                    color: item.incoming ? green : ink,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                onTap: () => showReceipt(
+                  context,
+                  item,
+                  // Connected: the payer's receipt lists what protected it.
+                  receipt: live != null && item.transactionId != null
+                      ? live!.bank.receipt(item.transactionId!)
+                      : null,
+                ),
+              )
+              .animate(
+                delay: Duration(milliseconds: index < 5 ? index * 35 : 175),
+              )
+              .fadeIn(duration: 220.ms, curve: Curves.easeOutCubic)
+              .slideY(
+                begin: .08,
+                end: 0,
+                duration: 220.ms,
+                curve: Curves.easeOutCubic,
+              )
+              .blurXY(
+                begin: 3.5,
+                end: 0,
+                duration: 220.ms,
+                curve: Curves.easeOutCubic,
               ),
-            ),
-            onTap: () => showReceipt(
-              context,
-              item,
-              // Connected: the payer's receipt lists what protected it.
-              receipt: live != null && item.transactionId != null
-                  ? live!.bank.receipt(item.transactionId!)
-                  : null,
-            ),
-          ),
         ],
       ],
     ),
@@ -856,11 +975,16 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
             caption('Portefeuille simulé du serveur de développement')
           else if (privateValuesVisible) ...[
             const SizedBox(height: 17),
-            LinearProgressIndicator(
-              value: currentShare / 100,
-              color: navy,
-              backgroundColor: teal,
-              borderRadius: BorderRadius.all(Radius.circular(10)),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: currentShare / 100),
+              duration: const Duration(milliseconds: 650),
+              curve: Curves.easeOutCubic,
+              builder: (context, progress, child) => LinearProgressIndicator(
+                value: progress,
+                color: navy,
+                backgroundColor: teal,
+                borderRadius: const BorderRadius.all(Radius.circular(10)),
+              ),
             ),
             const SizedBox(height: 9),
             caption(
@@ -1559,10 +1683,8 @@ class _RecipientDialogState extends State<RecipientDialog> {
       TextButton(
         onPressed: name.isEmpty || rip.length < 4
             ? null
-            : () => Navigator.pop(
-                  context,
-                  (name, rip.substring(rip.length - 4)),
-                ),
+            : () =>
+                  Navigator.pop(context, (name, rip.substring(rip.length - 4))),
         child: const Text('Ajouter'),
       ),
     ],

@@ -5,11 +5,13 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, WebSocket, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
+from app.ai.verification_adapter import VerificationAdapter
 from app.api.v1.kyc import get_verification_adapter
+from app.api.v1.liveness_guidance import evaluate_guidance_http, stream_guidance_websocket
 from app.core.config import Settings
 from app.db.session import get_db
 from app.schemas.auth import (
@@ -22,6 +24,7 @@ from app.schemas.auth import (
     TokenResponse,
     UserProfileResponse,
 )
+from app.schemas.kyc import LiveGuidanceResponse
 from app.security.deps import get_current_account_user, get_settings
 from app.security.jwt import create_access_token, create_onboarding_token
 from app.security.users import AuthenticatedUser, DevUserDirectory, UserDirectory
@@ -92,6 +95,36 @@ async def upload_biometric_login_video(
     except Exception:
         delete_media(media.path)
         raise
+
+
+@router.post("/login/{login_verification_id}/guide", response_model=LiveGuidanceResponse)
+async def guide_biometric_login_frame(
+    login_verification_id: str,
+    request: Request,
+    target_step: str = Query(default="CENTER"),
+    db: Session = Depends(get_db),
+    adapter: VerificationAdapter = Depends(get_verification_adapter),
+    cfg: Settings = Depends(get_settings),
+) -> LiveGuidanceResponse:
+    """Evaluate one preview frame for real-time biometric login UX coaching (never issues tokens)."""
+    await run_in_threadpool(auth_service.assert_login_ready_for_upload, db, login_verification_id, cfg)
+    return await evaluate_guidance_http(request, target_step, adapter)
+
+
+@router.websocket("/login/{login_verification_id}/guide")
+async def guide_biometric_login_ws(
+    websocket: WebSocket,
+    login_verification_id: str,
+    db: Session = Depends(get_db),
+) -> None:
+    """WebSocket stream for real-time AI head-turn guidance during biometric login."""
+    cfg: Settings = websocket.app.state.settings
+    try:
+        await run_in_threadpool(auth_service.assert_login_ready_for_upload, db, login_verification_id, cfg)
+    except Exception:
+        await websocket.close(code=4403)
+        return
+    await stream_guidance_websocket(websocket)
 
 
 @router.post("/login/verify", response_model=TokenResponse)

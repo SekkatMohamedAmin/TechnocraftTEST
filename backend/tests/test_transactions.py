@@ -1,4 +1,4 @@
-"""Transaction security pipeline (DEC-022): QR payments, transfers, wallet consultation, receipts.
+"""Transaction security pipeline (DEC-025): QR payments, transfers, wallet consultation, receipts.
 
 The face step-up AI is scripted (approved / rejected) through the verification-adapter dependency; the real
 pipeline is covered elsewhere. Everything else runs for real: signed QR checks, risk policy, OTP, atomic

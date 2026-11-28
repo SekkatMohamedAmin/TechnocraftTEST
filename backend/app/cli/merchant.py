@@ -1,4 +1,4 @@
-"""CLI: register a merchant and print its bank-signed payment QR payload (DEC-022).
+"""CLI: register a merchant and print its bank-signed payment QR payload (DEC-025).
 
     python -m app.cli.merchant --name "Supermarché El Amir" --city Alger [--amount 2500]
 

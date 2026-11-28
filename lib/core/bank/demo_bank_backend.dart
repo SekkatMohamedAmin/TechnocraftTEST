@@ -52,19 +52,22 @@ class DemoBankBackend extends BankBackend {
 
   @override
   Future<LivenessChallenge> createLoginChallenge(String identifier) async =>
-      _challenge(_next('lver'));
+      throw UnsupportedError('Biometric login requires the API backend.');
 
   @override
   Future<void> uploadLoginVideo(
     String loginVerificationId,
     RecordedVideo video,
-  ) async {}
+  ) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
 
   @override
-  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async {
-    _signedIn = true;
-    return me();
-  }
+  Future<String> verifyLogin(String loginVerificationId) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
+
+  @override
+  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async =>
+      throw UnsupportedError('Biometric login requires the API backend.');
 
   @override
   Future<UserProfile> me() async => const UserProfile(
@@ -130,6 +133,30 @@ class DemoBankBackend extends BankBackend {
     stepSatisfied: true,
     hint: 'STEP_COMPLETE',
     message: 'Parfait ! Maintenez cette position…',
+    qualityStatus: 'ACCEPTABLE',
+    poseProgress: 1.0,
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openKycGuidanceSession(
+    String sessionId,
+  ) async => _DemoGuidanceSession(
+    (step, bytes) => guideLivenessFrame(
+      sessionId,
+      targetStep: step,
+      jpegBytes: bytes,
+    ),
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openPaymentGuidanceSession(
+    String verificationId,
+  ) async => _DemoGuidanceSession(
+    (step, bytes) => guideLivenessFrame(
+      verificationId,
+      targetStep: step,
+      jpegBytes: bytes,
+    ),
   );
 
   @override
@@ -499,4 +526,21 @@ class _DemoIntent {
   DateTime? otpExpiresAt;
   int otpAttempts = 0;
   bool otpVerified = false;
+}
+
+class _DemoGuidanceSession implements LivenessGuidanceSession {
+  _DemoGuidanceSession(this._evaluate);
+
+  final Future<LiveGuidance> Function(ChallengeStep step, Uint8List bytes)
+  _evaluate;
+
+  @override
+  Future<LiveGuidance?> evaluate(
+    ChallengeStep targetStep,
+    Uint8List frameBytes, {
+    String contentType = 'image/png',
+  }) => _evaluate(targetStep, frameBytes);
+
+  @override
+  Future<void> close() async {}
 }

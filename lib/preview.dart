@@ -33,8 +33,8 @@ class _DemoCases extends InheritedWidget {
 class _DemoPreviewState extends State<DemoPreview> {
   static const routes = [
     ('Accueil & découverte', 'Bienvenue, présentation'),
-    ('Ouverture de compte', 'Informations, code SMS'),
-    ('Pièce d’identité', 'Capture recto / verso'),
+    ('Pièce d’identité', 'Capture recto / verso, pré-remplissage'),
+    ('Informations & résidence', 'Données pré-remplies, code SMS'),
     ('Biométrie & vivacité', 'Selfie, contrôle de présence'),
     ('Connexion sécurisée', 'Code secret, Face ID'),
     ('Tableau de bord', 'Comptes, opérations'),
@@ -57,7 +57,7 @@ class _DemoPreviewState extends State<DemoPreview> {
     );
     final target = switch (index) {
       1 => const AccountOpening(),
-      2 => const AccountOpening(initialStep: 2),
+      2 => const AccountOpening(initialStep: 1),
       3 => const BiometricVerification(),
       4 => const SignIn(),
       6 => const QrPayment(),

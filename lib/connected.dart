@@ -1,8 +1,8 @@
 part of 'main.dart';
 
 // Connected mode: the designed screens running against the FastAPI backend
-// through [BankBackend]. Only built when `API_BASE_URL` is configured; the
-// design preview (no API) never reaches this code.
+// through [BankBackend]. The API is enabled by default; the design preview
+// (empty `API_BASE_URL`) never reaches this code.
 
 typedef PhotoCapturer =
     Future<Uint8List?> Function(BuildContext context, String title);
@@ -129,6 +129,7 @@ class _Live extends ChangeNotifier {
     LivenessChallenge challenge,
     String title, {
     GuideFrameCallback? onGuideFrame,
+    LivenessGuidanceSession? guidanceSession,
   }) =>
       capture.challenge?.call(context, challenge, title) ??
       ChallengeRecorder.record(
@@ -136,6 +137,7 @@ class _Live extends ChangeNotifier {
         challenge,
         title: title,
         onGuideFrame: onGuideFrame,
+        guidanceSession: guidanceSession,
       );
 }
 
@@ -285,6 +287,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
 
   /// Offer a fresh account opening (expired or terminal session).
   bool restart = false;
+  bool approved = false;
 
   void show(_BioPhase next, {String? text, bool restartFlow = false}) {
     if (!mounted) return;
@@ -318,19 +321,31 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
     }
     final previous = phase;
     try {
+      if (approved) {
+        await submitApproved(live, id);
+        return;
+      }
       working('Génération du défi par le serveur…');
       final challenge = await bank.issueLivenessChallenge(id);
       if (!mounted) return;
-      final video = await live.recordChallenge(
-        context,
-        challenge,
-        'Défi de vivacité',
-        onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
-          id,
-          targetStep: targetStep,
-          jpegBytes: jpegBytes,
-        ),
-      );
+      final guidance = await bank.openKycGuidanceSession(id);
+      final RecordedVideo? video;
+      try {
+        if (!mounted) return;
+        video = await live.recordChallenge(
+          context,
+          challenge,
+          'Défi de vivacité',
+          guidanceSession: guidance,
+          onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
+            id,
+            targetStep: targetStep,
+            jpegBytes: jpegBytes,
+          ),
+        );
+      } finally {
+        await guidance?.close();
+      }
       if (video == null) {
         show(
           previous == _BioPhase.intro ? _BioPhase.intro : _BioPhase.retry,
@@ -348,23 +363,8 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
       final result = await bank.verifyBiometrics(id);
       switch (result.state) {
         case 'BIOMETRIC_APPROVED':
-          working('Soumission du dossier…');
-          final dossier = await bank.submitDossier(
-            id,
-            widget.personalInformation,
-          );
-          unawaited(live.refresh());
-          if (!mounted) return;
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AccountReady(
-                dossierId: dossier.dossierId,
-                enrolled: dossier.biometricEnrolled,
-                customerNumber: dossier.customerNumber,
-              ),
-            ),
-          );
+          approved = true;
+          if (mounted) await submitApproved(live, id);
         case 'BIOMETRIC_REJECTED':
           show(
             _BioPhase.rejected,
@@ -397,7 +397,33 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
           restartFlow: e.statusCode == 410 || e.code == 'SESSION_EXPIRED',
         );
       }
+    } catch (_) {
+      show(
+        _BioPhase.failed,
+        text: 'La connexion a été interrompue. Réessayez.',
+      );
     }
+  }
+
+  Future<void> submitApproved(_Live live, String id) async {
+    working('Enregistrement du dossier…');
+    final dossier = await live.bank.submitDossier(
+      id,
+      widget.personalInformation,
+    );
+    unawaited(live.refresh());
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AccountReady(
+          dossierId: dossier.dossierId,
+          enrolled: dossier.biometricEnrolled,
+          customerNumber: dossier.customerNumber,
+        ),
+      ),
+      (route) => route.isFirst,
+    );
   }
 
   @override
@@ -423,6 +449,20 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
             eyebrow('ÉTAPE 4 SUR 4'),
             const SizedBox(height: 10),
             ...switch (phase) {
+              _BioPhase.failed when approved => [
+                heading('Enregistrement du dossier interrompu'),
+                const SizedBox(height: 12),
+                caption(message ?? 'Réessayez dans un instant.'),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: restart ? () => Navigator.pop(context, true) : run,
+                  child: Text(
+                    restart
+                        ? 'Recommencer l’ouverture de compte'
+                        : 'Réessayer l’enregistrement',
+                  ),
+                ),
+              ],
               _BioPhase.working => [
                 heading('Vérification en cours'),
                 const SizedBox(height: 24),

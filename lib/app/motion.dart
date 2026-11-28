@@ -88,9 +88,24 @@ class PressFeedback extends StatefulWidget {
 
 class _PressFeedbackState extends State<PressFeedback> {
   int? _pointer;
+  Offset _magnet = Offset.zero;
+
+  Offset _magnetFor(Offset position) {
+    final size = context.size;
+    if (size == null || size.isEmpty) return Offset.zero;
+    return Offset(
+      ((position.dx / size.width) - .5) * 8,
+      ((position.dy / size.height) - .5) * 8,
+    );
+  }
 
   void _release(PointerEvent event) {
-    if (event.pointer == _pointer) setState(() => _pointer = null);
+    if (event.pointer == _pointer) {
+      setState(() {
+        _pointer = null;
+        _magnet = Offset.zero;
+      });
+    }
   }
 
   @override
@@ -99,18 +114,31 @@ class _PressFeedbackState extends State<PressFeedback> {
     return Listener(
       onPointerDown: (event) {
         if (!reduced && _pointer == null) {
-          setState(() => _pointer = event.pointer);
+          setState(() {
+            _pointer = event.pointer;
+            _magnet = _magnetFor(event.localPosition);
+          });
+        }
+      },
+      onPointerMove: (event) {
+        if (!reduced && event.pointer == _pointer) {
+          setState(() => _magnet = _magnetFor(event.localPosition));
         }
       },
       onPointerCancel: _release,
       onPointerUp: _release,
       child: AnimatedScale(
         scale: _pointer == null || reduced ? 1 : .955,
-        duration: reduced
-            ? Duration.zero
-            : const Duration(milliseconds: 150),
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 150),
         curve: Curves.easeOutCubic,
-        child: widget.child,
+        child: TweenAnimationBuilder<Offset>(
+          tween: Tween(end: reduced ? Offset.zero : _magnet),
+          duration: reduced ? Duration.zero : const Duration(milliseconds: 120),
+          curve: Curves.easeOutBack,
+          builder: (context, offset, child) =>
+              Transform.translate(offset: offset, child: child),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -202,7 +230,8 @@ class _AnimatedAmountTextState extends State<AnimatedAmountText> {
     final next = _parse(widget.value);
     _fromCents = previous;
     _toCents = next;
-    _animate = previous != null &&
+    _animate =
+        previous != null &&
         next != null &&
         previous != next &&
         !MediaQuery.disableAnimationsOf(context);
@@ -213,7 +242,9 @@ class _AnimatedAmountTextState extends State<AnimatedAmountText> {
       r'^(-?)([0-9\s\u00a0\u202f]+)(?:[,.](\d{1,2}))?$',
     ).firstMatch(value);
     if (match == null) return null;
-    final whole = int.tryParse(match.group(2)!.replaceAll(RegExp(r'\s'), ''));
+    final whole = int.tryParse(
+      match.group(2)!.replaceAll(RegExp(r'[\s\u00a0\u202f]'), ''),
+    );
     if (whole == null) return null;
     final fraction = int.tryParse((match.group(3) ?? '').padRight(2, '0')) ?? 0;
     final cents = whole * 100 + fraction;
@@ -223,10 +254,8 @@ class _AnimatedAmountTextState extends State<AnimatedAmountText> {
   String _format(int cents) {
     final absolute = cents.abs();
     final whole = (absolute ~/ 100).toString();
-    final grouping = RegExp(r'[\s\u00a0\u202f]')
-            .firstMatch(widget.value)
-            ?.group(0) ??
-        ' ';
+    final grouping =
+        RegExp(r'[\s\u00a0\u202f]').firstMatch(widget.value)?.group(0) ?? ' ';
     final grouped = StringBuffer();
     for (var i = 0; i < whole.length; i++) {
       if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(grouping);
@@ -277,7 +306,7 @@ class _AnimatedAmountTextState extends State<AnimatedAmountText> {
       tween: Tween(begin: _fromCents!.toDouble(), end: _toCents!.toDouble()),
       duration: const Duration(milliseconds: 600),
       curve: Curves.easeOutCubic,
-      builder: (_, amount, __) => _text(_format(amount.round())),
+      builder: (context, amount, child) => _text(_format(amount.round())),
     );
   }
 }

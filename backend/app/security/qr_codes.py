@@ -1,4 +1,4 @@
-"""Bank-signed QR payloads for merchant payments and personal "receive" codes (DEC-022).
+"""Bank-signed QR payloads for merchant payments and personal "receive" codes (DEC-025).
 
 Format: ``BEAQR1.<base64url(canonical JSON)>.<base64url(HMAC-SHA256)>``. The JSON carries only what the
 server needs to resolve the counterparty; the server re-reads everything from its database after the

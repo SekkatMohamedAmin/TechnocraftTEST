@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-// Connected transaction pipeline (API §12, DEC-022): intent → server review →
+// Connected transaction pipeline (API §12, DEC-025): intent → server review →
 // face step-up bound to the intent → OTP when the server requires it →
 // atomic execution → receipt. Every name, amount, flag and check shown here
 // comes from the server response; nothing is "verified" on the client.
@@ -228,11 +228,21 @@ class _IntentReviewState extends State<_IntentReview> {
     try {
       final challenge = await live.bank.startIntentFaceVerification(intent.id);
       if (!mounted) return;
-      final video = await live.recordChallenge(
-        context,
-        challenge,
-        'Vérification de l’opération',
-      );
+      // Live AI head-turn coaching (DEC-023); the intent's step-up is a normal
+      // `pver_` verification, so the payment guidance endpoint serves it.
+      final guidance = await live.bank.openPaymentGuidanceSession(challenge.id);
+      final RecordedVideo? video;
+      try {
+        if (!mounted) return;
+        video = await live.recordChallenge(
+          context,
+          challenge,
+          'Vérification de l’opération',
+          guidanceSession: guidance,
+        );
+      } finally {
+        await guidance?.close();
+      }
       if (!mounted) return;
       if (video == null) {
         reveal(() {
@@ -321,6 +331,7 @@ class _IntentReviewState extends State<_IntentReview> {
       });
       return;
     }
+    HapticFeedback.lightImpact();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => _DemoSuccess(
@@ -1282,3 +1293,42 @@ class _NoteDialog extends StatelessWidget {
     action: 'Valider',
   );
 }
+
+/// `+213` field prefix with the Algerian flag, styled like the account-opening
+/// mobile field (used by the connected transfer recipient entry).
+Widget algeriaPhonePrefix() => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Semantics(
+        label: 'Algérie',
+        image: true,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SvgPicture.asset(
+            'assets/icons/algeria.svg',
+            width: 24,
+            height: 16,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ),
+      const SizedBox(width: 7),
+      const Text(
+        '+213',
+        style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(width: 10),
+      const SizedBox(
+        height: 20,
+        child: VerticalDivider(width: 1, color: Color(0xffd3dfe9)),
+      ),
+    ],
+  ),
+);
+
+/// National mobile number after `+213` (5, 6 or 7 then 8 digits), the same
+/// rule as account opening; spaces are ignored.
+bool isAlgerianMobile(String value) =>
+    RegExp(r'^[567][0-9]{8}$').hasMatch(value.replaceAll(' ', ''));

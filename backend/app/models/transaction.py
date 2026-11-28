@@ -1,4 +1,4 @@
-"""Transaction security pipeline models (DEC-022): merchants, intents, transactions, ledger.
+"""Transaction security pipeline models (DEC-025): merchants, intents, transactions, ledger.
 
 A *transaction intent* is created and priced by the server (counterparty resolved from a signed QR or a
 phone number, risk evaluated, required factors fixed). The biometric step-up is bound to the intent id,

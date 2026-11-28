@@ -1,4 +1,4 @@
-"""Schemas for the transaction security pipeline (DEC-022)."""
+"""Schemas for the transaction security pipeline (DEC-025)."""
 
 from __future__ import annotations
 

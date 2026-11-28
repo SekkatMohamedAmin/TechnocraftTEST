@@ -151,3 +151,79 @@ def test_guidance_turn_more_and_step_complete() -> None:
     assert res_ok.detected_pose == "LEFT"
     assert res_ok.hint == "STEP_COMPLETE"
     assert res_ok.step_satisfied is True
+    assert res_ok.pose_progress == 1.0
+
+
+def test_guidance_wrong_direction_and_metric_hints() -> None:
+    from ai.quality.quality_assessor import QualityMetric
+
+    img = np.zeros((300, 300, 3), dtype=np.uint8)
+    cfg = ActiveChallengeConfig(center_yaw_threshold=0.08, turn_yaw_threshold=0.20)
+
+    def _det(face: DetectedFace) -> _FakeDetector:
+        return _FakeDetector(
+            DetectionResult(
+                status="OK",
+                face_count=1,
+                selected_face=face,
+                faces=[face],
+                input_size=(300, 300),
+                resize_mode="aspect_dynamic",
+                latency_ms=1.0,
+            )
+        )
+
+    class _MetricQuality(_FakeQuality):
+        def __init__(self, metrics: dict[str, QualityMetric]) -> None:
+            super().__init__("RETAKE_REQUIRED", [f"{k}: {v.explanation}" for k, v in metrics.items()])
+            self._metrics = metrics
+
+        def assess(self, image: np.ndarray, detection: DetectionResult) -> QualityResult:
+            return QualityResult(decision="RETAKE_REQUIRED", metrics=self._metrics, reasons=self._reasons, latency_ms=1.0)
+
+    # Opposite turn: user turned RIGHT (nose x=175) when asked LEFT -> WRONG_DIRECTION
+    face_right = _face_with_yaw(175.0)
+    res_wrong = evaluate_live_guidance_frame(img, "LEFT", _det(face_right), _FakeQuality(), config=cfg)
+    assert res_wrong.hint == "WRONG_DIRECTION"
+    assert res_wrong.step_satisfied is False
+    assert res_wrong.pose_progress == 0.0
+
+    # Too close -> MOVE_BACK
+    res_close = evaluate_live_guidance_frame(
+        img,
+        "CENTER",
+        _det(_face_with_yaw(150.0)),
+        _MetricQuality({"relative_face_size": QualityMetric("relative_face_size", 0.9, "FAIL", True, "Face area ratio 0.9000 > 0.85 (too close).")}),
+        config=cfg,
+    )
+    assert res_close.hint == "MOVE_BACK"
+
+    # Excess turn -> TURN_LESS
+    res_turn_less = evaluate_live_guidance_frame(
+        img,
+        "LEFT",
+        _det(_face_with_yaw(90.0)),
+        _MetricQuality({"pose_yaw_proxy": QualityMetric("pose_yaw_proxy", 0.6, "FAIL", True, "Yaw asymmetry proxy 0.60 > 0.55 (excessive turn).")}),
+        config=cfg,
+    )
+    assert res_turn_less.hint == "TURN_LESS"
+
+    # Clipped face -> CENTER_FACE
+    res_clipped = evaluate_live_guidance_frame(
+        img,
+        "CENTER",
+        _det(_face_with_yaw(150.0)),
+        _MetricQuality({"face_visibility_boundary": QualityMetric("face_visibility_boundary", 0.5, "FAIL", True, "Face clipped at border.")}),
+        config=cfg,
+    )
+    assert res_clipped.hint == "CENTER_FACE"
+
+    # Blurry -> HOLD_STEADY
+    res_blur = evaluate_live_guidance_frame(
+        img,
+        "CENTER",
+        _det(_face_with_yaw(150.0)),
+        _MetricQuality({"sharpness_laplacian": QualityMetric("sharpness_laplacian", 10.0, "FAIL", True, "Laplacian variance 10.00 < 25.0 (blurry).")}),
+        config=cfg,
+    )
+    assert res_blur.hint == "HOLD_STEADY"

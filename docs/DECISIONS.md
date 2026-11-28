@@ -211,7 +211,6 @@
 ### Mobile card requests · 2026-11-27
 
 The mobile app saves the selected Mastercard on the device for a branch visit. Card controls apply to the demo card. Both use the existing secure storage, scoped by app mode and development identity. Visibility choices last only for the current visit and reset when the app loses focus. BEA lists six card products and requires branch subscription. [BEA Mastercard](https://bea.dz/mastercard)
-
 ## DEC-021 — Decoder Timestamp Tolerance for Mobile Recordings (2026-11-28)
 
 **Context**: Real-phone challenge videos were all rejected with `UNRELIABLE_DURATION_TIMESTAMPS` (KI-11). The rule
@@ -228,7 +227,37 @@ be shorter than the real one, so the minimum-duration check is not weakened.
 
 **Status**: Implemented and unit-tested with simulated phone timestamp patterns; real-device confirmation pending.
 
-## DEC-022 — Transaction Security Pipeline: QR Payments, Transfers, Wallet (2026-11-28)
+## DEC-022 — On-device live KYC framing assistance
+- **Date**: 2026-11-28
+- **Status**: IMPLEMENTED
+- **Decision**: Run live card-edge guidance with `document_scan` (Apple Vision on iOS and OpenCV on Android) and live face bounds with Google ML Kit. Draw actual detected geometry over the camera preview, with a clearly labeled searching/error state when no real geometry is available. Keep capture manual and leave identity/liveness approval to the existing server flow; these detectors only help position a document or face in the camera.
+- **Native setup**: iOS includes the ML Kit face detector resource bundle and linker flags required by the plugin. Android camera YUV420 frames are converted to NV21 for the ML Kit face detector.
+- **Validation**: `dart analyze lib`, `flutter build ios --release --no-codesign`, and `flutter build apk --release` succeed. Physical-device overlay alignment and camera behavior remain to be validated.
+
+### Document and address review · 2026-11-28
+
+Detect corners on each full-resolution still before cropping so preview scaling cannot shift the crop. The applicant can adjust the selected corners before confirming. The same colour JPEG supplies the review, upload and on-device text recognition. Applicants correct recognized fields and provide missing details before the biometric challenge. Dossier submission still requires server approval.
+
+## DEC-023 — Production-Ready Real-Time Head-Turn Coaching & Release HTTP Flag (2026-11-28)
+
+- **Context**: Calling `CameraController.takePicture()` during `startVideoRecording()` fails or stalls capture on real phones; `ApiClient` blocked non-HTTPS release URLs (`INSECURE_API_URL`) even for LAN/remote test servers; biometric login and payment step-up lacked live AI guidance.
+- **Decision**:
+  1. Stream downsampled upright PNG (`~280px` short side, `zlib` level 1 / BMP fallback) frames via `startImageStream` (ready) and `startVideoRecording(onAvailable: ...)` (recording) over persistent WebSocket (`STEP:<step>\n<bytes>`) with HTTP POST fallback, extended to KYC, biometric login (`/auth/login/{id}/guide`), and payment step-up (`/payments/verifications/{id}/guide`).
+  2. Drive `ChallengeRecorder` step advancement with sustained AI `stepSatisfied` dwell (`>= 2` confirmations, bounded min/max hold inside `1.9s..12.5s`) and granular `QualityAssessor.metrics` coaching (`MOVE_BACK`, `CENTER_FACE`, `TURN_LESS`, `LEVEL_HEAD`, `WRONG_DIRECTION`, `pose_progress`). Account for iOS `captureVideoOutput.isVideoMirrored = true` vs Android un-mirrored frames.
+  3. Add opt-in `--dart-define=REQUIRE_HTTPS=true` (`AppConfig.requireHttps`, default `false`) plus Android `network_security_config.xml` and iOS ATS local-networking exceptions so release APKs connect cleanly to HTTP test/LAN/remote servers while preserving strict HTTPS opt-in.
+- **Security boundary**: Live guidance remains strictly UX coaching and never authorizes onboarding, login, or payments.
+
+## DEC-024 — Coherent ID-First Onboarding & Combined OCR + MRZ Autofill (2026-11-28)
+
+- **Context**: Account opening previously asked users to type `Prénom`, `Nom`, `Wilaya`, and phone OTP *before* capturing any ID card, then scanned the ID card and prompted `Nom`, `Prénom`, and residence address a second time on `AddressVerificationScreen`.
+- **Decision**:
+  1. Reorder `AccountOpening` (`lib/onboarding.dart`) into a coherent 4-step sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (single controller-backed form pre-filled from both on-device `readCardFields()` and server-side ICAO 9303 `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/verification.dart`, `lib/connected.dart`).
+  2. Remove duplicate `AddressVerificationScreen` and carry `customer_number` cleanly into `AccountReady`.
+  3. Preserve document reset hygiene when switching document types (`Carte nationale` <-> `Passeport`), clearing stale ID/address fields without erasing manually entered contact preferences.
+
+## DEC-025 — Transaction Security Pipeline: QR Payments, Transfers, Wallet (2026-11-28)
+
+**Numbering note**: first committed as "DEC-022" (commit `b1e801a`) on `feature/ai-production-readiness`; renumbered to DEC-025 when merging `origin/main`, which already used DEC-022 to DEC-024.
 
 **Context**: The spec (§3.2–3.3) asks for merchant QR payments, a personal QR to receive money, transfers to another user
 by phone number, wallet balance and history, biometric authentication before each payment, OTP for high-value

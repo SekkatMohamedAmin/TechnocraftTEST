@@ -1,15 +1,33 @@
 # Progress Log
 
-## 2026-11-28 — Transaction Security Pipeline (DEC-022)
+## 2026-11-28 — Merged origin/main into feature/ai-production-readiness
+- Took the teammates' finished work from `origin/main` (`aeacccb`, which already contained our timestamp, review-expiry and
+  calibration commits and `origin/front`): production staff portal with ABAC (`0010_staff_abac`), live AI head-turn coaching
+  over WebSocket (DEC-023), ID-first onboarding with OCR + MRZ auto-fill (DEC-024), on-device document/face framing (DEC-022).
+- Collisions resolved:
+  - Our transaction-pipeline decision was renumbered DEC-022 → **DEC-025** (main already used DEC-022 to DEC-024).
+  - Our migration was renumbered `0010_transactions` → **`0011_transactions`** (`down_revision = 0010_staff_abac`): single
+    Alembic head; full chain upgrade / downgrade / re-upgrade checked on a scratch database.
+  - `lib/onboarding.dart` taken unchanged from main; the phone-field helpers used by transfers moved to `lib/transactions.dart`.
+  - The old `_payWithStepUp` / `confirmConnected` stay removed (replaced by the intent flow); main's additions to them were
+    ported: haptic feedback on success and the live payment guidance session (`openPaymentGuidanceSession`) during the
+    intent's face check.
+  - History rows keep main's entrance animation and our server-receipt tap; API_CONTRACT keeps main's §11 and our §12.
+- Checks: backend 127 passed, AI 156 passed, `flutter analyze --no-pub` 0 errors (1 warning + 4 infos, all in main's files).
+  `flutter test`: merged 68 passed / 8 failed vs main 44 / 12 and our branch 53 / 11; no test that passed on main fails after
+  the merge (see KI-29). `flutter pub get` fetched main's new packages (ML Kit, document_scan, shaders); the desktop-plugin
+  symlink step still needs Windows Developer Mode.
+
+## 2026-11-28 — Transaction Security Pipeline (DEC-025)
 - Backend: `app/security/qr_codes.py` (bank-signed QR), `app/models/transaction.py` (merchants, intents, transactions,
-  ledger), migration `0010_transactions` (+ `users.phone_number`), `app/services/transaction_service.py` (7-stage pipeline),
+  ledger), migration `0011_transactions` (+ `users.phone_number`), `app/services/transaction_service.py` (7-stage pipeline),
   `app/api/v1/transactions.py`, wallet history and receive-QR routes, `python -m app.cli.merchant`.
 - Account opening now stores the normalised mobile number and `first_name last_name` as `full_name`.
 - Tests: `backend/tests/test_transactions.py` (22): transfers by phone, merchant QR (fixed amount), personal QR (expiry),
   tampered / foreign-key / demo QR refused, single-use step-up bound to the intent, rejected face blocks money, OTP flow
   and attempt limit, production refuses simulated OTP, limits, unenrolled payer, expiry, ownership, lookup rate limit.
   Contract and migration guards updated. Backend 125 passed.
-- Docs: API_CONTRACT §12, DEC-022, REQUIREMENTS_TRACEABILITY (REQ-BANK-01, REQ-P1-02, REQ-P1-05), OQ-09 resolved.
+- Docs: API_CONTRACT §12, DEC-025, REQUIREMENTS_TRACEABILITY (REQ-BANK-01, REQ-P1-02, REQ-P1-05), OQ-09 resolved.
 - Flutter (connected mode; demo mode unchanged): new `lib/transactions.dart` (review built from the server intent,
   face-check result panel with liveness / face match / anti-fraud statuses, OTP dialog with a labelled demo-code banner,
   receipt "Sécurité de l’opération"), `lib/core/bank/bank_qr.dart` (routing hint only), QR scanner sends `BEAQR1.` codes to
@@ -20,6 +38,38 @@
   baseline 29 / 7 on an untouched checkout: no test that passed before fails now; 24 new tests pass. The 11 failures are
   6 pre-existing ones plus 5 old KYC / sign-in tests in `connected_design_test.dart` that could not compile before and are
   stale against the current splash / PIN sign-in design (KI-29). Not run on a device or against a live server.
+
+## 2026-11-28 — Coherent ID-First Onboarding & Combined OCR+MRZ Autofill
+- Reordered `AccountOpening` (`lib/onboarding.dart`) into the logical KYC sequence: `Étape 1: Pièce d’identité` (capture & upload CNIBE recto/verso or passport) → `Étape 2: Informations & résidence` (unified form pre-filled from both on-device `readCardFields()` and server `documentMetadata['mrz_data']['fields']`) → `Étape 3: Vérification SMS` → `Étape 4: Biométrie & vivacité` (`lib/connected.dart`, `lib/verification.dart`).
+- Replaced the duplicate post-SMS `AddressVerificationScreen` with `TextEditingController`-backed autofill right inside Étape 2 (resetting document-derived fields cleanly when switching between Carte nationale and Passeport while retaining contact preferences). Updated `lib/preview.dart`, `test/connected_design_test.dart`, and `test/widget_test.dart` (`CustomerNumber` also forwarded to `AccountReady`).
+
+## 2026-11-28 — Production-Ready Real-Time AI Head-Turn Coaching & Release HTTP Support (`DEC-023`)
+- Fixed release HTTP API error (`INSECURE_API_URL: La version de production exige une URL API HTTPS.`): added `--dart-define=REQUIRE_HTTPS=true` opt-in (`AppConfig.requireHttps`, default `false`) in `lib/core/config/app_config.dart` and `lib/core/network/api_client.dart`, Android `android/app/src/main/res/xml/network_security_config.xml` + `AndroidManifest.xml` cleartext support for LAN/remote test servers, and iOS `NSAllowsLocalNetworking` / ATS updates in `ios/Runner/Info.plist`.
+- Upgraded AI live guidance (`ai/liveness/live_guidance.py`): inspects `QualityAssessor.metrics` directly to emit accurate `CENTER_FACE`, `MOVE_BACK`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LESS`, `LEVEL_HEAD`, `HOLD_STEADY`, `WRONG_DIRECTION`, and normalized `pose_progress`.
+- Unified and extended backend guidance (`backend/app/api/v1/liveness_guidance.py`, `kyc.py`, `auth.py`, `payments.py`) to serve `POST` and `WS` real-time coaching (supporting `STEP:<step>\n<bytes>` binary frames) across KYC onboarding, biometric login, and payment step-up, keeping OpenAPI and `docs/API_CONTRACT.md` synced.
+- Replaced unsafe `takePicture()` polling in `lib/features/liveness/challenge_recorder.dart` with `CameraImage` streaming (`startImageStream` before recording and concurrent `startVideoRecording(onAvailable: ...)` with device fallback), upright pure-Dart PNG/BMP frame encoding (`lib/core/camera/frame_encoder.dart`), persistent WebSocket + HTTP fallback (`lib/core/bank/api_bank_backend.dart`, `lib/core/network/ws_client.dart`), haptic + color/progress coaching HUD, and AI-confirmed dwell progression bounded inside `[1.9s, 12.5s]` (accounting for iOS front-camera `isVideoMirrored`).
+- Wired `guidanceSession` into KYC onboarding, payment step-up (`lib/connected.dart`), and biometric login (`lib/features/auth/login_screen.dart`), and added unit/API tests (`ai/tests/test_live_guidance.py`, `backend/tests/test_live_guidance_api.py`, `test/api_client_test.dart`, `test/frame_encoder_test.dart`).
+
+## 2026-11-28 — Document crop and address review (`origin/front`)
+- Integrated still-image cropping and native text readers with account opening, including adjustable 4-corner handles (`CardCropFrame`) and full-resolution crop before upload/OCR (`cb6daec`).
+- Mobile teammate verification on `origin/front`: focused Flutter tests (`card_scan_test.dart`, `connected_design_test.dart` subsets), Android release and unsigned iOS release builds succeeded; physical-phone capture remains unverified.
+
+## 2026-11-28 — Live document and face framing guides (`origin/front`)
+- Added live image-stream document edge detection and stabilized corner overlays for ID recto/verso and passport scans; added on-device ML Kit face detection that moves the selfie oval around the detected face. Empty detections show a searching state; detector errors are explicitly surfaced. Captures remain manual and still use the camera's full-resolution still photo.
+- Added Android YUV420 → NV21 frame conversion for ML Kit and platform-specific camera rotation/preview mapping. Added the iOS face-detector resource bundle, SPM resolution pins, and required linker flags.
+- Mobile teammate verification on `origin/front`: `dart analyze lib` had no errors; `flutter build ios --release --no-codesign` and `flutter build apk --release` succeeded. Physical-device camera alignment/runtime detection remains unverified.
+
+## 2026-11-28 — Captured document photos in onboarding preview (`origin/front`)
+- Kept accepted recto, verso, and passport image bytes in the onboarding screen state and replaced sample preview images with those captures; side cards show thumbnails.
+- Switching document type and restarting an expired KYC session clear the captured previews. No API contract or image-retention behavior changed.
+
+## 2026-11-28 — Connect mobile app to deployed BEA server (`origin/front`)
+- Connected existing-account login to server challenge, video upload, and biometric verification routes, alongside the checked-in FastAPI Phase 2 routes.
+
+## 2026-11-28 — Production Staff Operations Portal (`feature/staff-portal-prod`)
+- Added ABAC attributes (`role` in `ADMIN|SUPERVISOR|REVIEWER|AUDITOR`, `department`, `wilaya_scope`, `clearance_level`, `permissions`) via Alembic `0010_staff_abac` and `require_staff_permission()`.
+- Added staff agent provisioning & management (`GET/POST /api/v1/staff/agents`, `PATCH /api/v1/staff/agents/{staff_id}`), full search/filter/sort on `/kyc/queue`, `/audit/events`, and `/logins`, plus real-time onboarding & biometric login telemetry (`GET /api/v1/staff/telemetry/summary`, SSE `/api/v1/staff/telemetry/stream`).
+- Upgraded `staff_portal/` React SPA with 5 ABAC-gated views: Live Onboardings & Logins, KYC Review & In-Depth AI Layer Inspector, Biometric Logins, Agents & ABAC, and Audit Log (`tsc -b && vite build` passing, backend `96 passed`).
 
 ## 2026-11-28 — Threshold Calibration Tooling for a Consented ENSIA Collection
 - Decision (team lead): calibrate thresholds on a consented in-house collection; no public dataset is lawful and
@@ -39,7 +89,7 @@
 
 ## 2026-11-28 — Manual-Review Sessions No Longer Expire Before a Decision (review H1)
 - Bug on `main`: the applicant's app polling a session in `MANUAL_REVIEW` after the 30-minute TTL flipped it to `EXPIRED`
-  and purged its media and enrollment template, so the reviewer could not decide; an approval also kept the old
+  and purged its media and enrollment template, so reviewers could not decide; an approval also kept the old
   `expires_at`, so the applicant's next call expired the approved session before dossier submission.
 - Fix: `kyc_service._is_expired()` exempts `SUBMITTED` and holds `MANUAL_REVIEW` for `manual_review_retention_days`
   (default 7, `BEA_MANUAL_REVIEW_RETENTION_DAYS`); `staff_service.decide_kyc_session()` resets `expires_at` on APPROVE and

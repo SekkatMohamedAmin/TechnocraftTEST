@@ -1,4 +1,4 @@
-"""Transaction security pipeline (DEC-022): QR payments and user-to-user transfers.
+"""Transaction security pipeline (DEC-025): QR payments and user-to-user transfers.
 
 Pipeline, all enforced on the server:
 

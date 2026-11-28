@@ -40,32 +40,55 @@ class DocumentCapture extends StatelessWidget {
     required this.captures,
     required this.passport,
     required this.onSelect,
+    this.pendingUpload = false,
+    this.frontPhoto,
+    this.backPhoto,
+    this.passportPhoto,
   });
   final int captures;
   final bool passport;
+  final bool pendingUpload;
   final ValueChanged<bool> onSelect;
+  final Uint8List? frontPhoto;
+  final Uint8List? backPhoto;
+  final Uint8List? passportPhoto;
   @override
   Widget build(BuildContext context) {
-    final complete = captures >= (passport ? 1 : 2);
+    final complete = !pendingUpload && captures >= (passport ? 1 : 2);
+    final capturedPhoto = passport
+        ? passportPhoto
+        : captures >= 2
+        ? backPhoto
+        : captures == 1
+        ? frontPhoto
+        : null;
     final sampleAsset = passport
         ? 'assets/passport_sample.png'
         : captures > 0
         ? 'assets/id_verso_sample.png'
         : 'assets/id_recto_sample.png';
     final currentSide = passport
-        ? 'PAGE IDENTITÉ'
-        : captures > 0
-        ? 'VERSO'
+        ? captures > 0
+              ? 'PAGE IDENTITÉ CAPTURÉE'
+              : 'PAGE IDENTITÉ'
+        : captures >= 2
+        ? 'VERSO CAPTURÉ'
+        : captures == 1
+        ? 'RECTO CAPTURÉ'
         : 'RECTO';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         heading(
-          complete
+          pendingUpload
+              ? 'Photo capturée'
+              : complete
               ? 'Document prêt à vérifier'
               : passport
               ? 'Scannez votre passeport'
-              : 'Scannez votre carte d’identité',
+              : captures == 0
+              ? 'Scannez le recto de votre pièce'
+              : 'Scannez le verso de votre pièce',
           size: 22,
         ),
         const SizedBox(height: 8),
@@ -143,7 +166,7 @@ class DocumentCapture extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    complete ? 'TERMINÉ' : currentSide,
+                    currentSide,
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 10,
@@ -168,16 +191,27 @@ class DocumentCapture extends StatelessWidget {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          sampleAsset,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                          semanticLabel: passport
-                              ? 'Exemple de page d’identité de passeport'
-                              : captures > 0
-                              ? 'Exemple du verso de la carte d’identité'
-                              : 'Exemple du recto de la carte d’identité',
-                        ),
+                        child: capturedPhoto == null
+                            ? Image.asset(
+                                sampleAsset,
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: passport
+                                    ? 'Exemple de page d’identité de passeport'
+                                    : captures > 0
+                                    ? 'Exemple du verso de la carte d’identité'
+                                    : 'Exemple du recto de la carte d’identité',
+                              )
+                            : Image.memory(
+                                capturedPhoto,
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: passport
+                                    ? 'Page d’identité du passeport capturée'
+                                    : captures >= 2
+                                    ? 'Verso de la carte d’identité capturé'
+                                    : 'Recto de la carte d’identité capturé',
+                              ),
                       ),
                     ),
                   ),
@@ -185,8 +219,14 @@ class DocumentCapture extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                passport
-                    ? 'Placez la page d’identité du passeport dans le cadre.'
+                pendingUpload
+                    ? 'Cette photo doit être transmise pour continuer.'
+                    : passport
+                    ? captures > 0
+                          ? 'Page du passeport enregistrée.'
+                          : 'Placez la page d’identité du passeport dans le cadre.'
+                    : captures == 1
+                    ? 'Recto enregistré. Capturez maintenant le verso.'
                     : 'Les deux côtés de la carte sont requis : recto et verso.',
                 style: const TextStyle(
                   color: Colors.white70,
@@ -200,9 +240,13 @@ class DocumentCapture extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            for (final (idx, label) in [
-              (0, passport ? 'Page identité' : 'Recto'),
-              if (!passport) (1, 'Verso'),
+            for (final (idx, label, photo) in [
+              (
+                0,
+                passport ? 'Page identité' : 'Recto',
+                passport ? passportPhoto : frontPhoto,
+              ),
+              if (!passport) (1, 'Verso', backPhoto),
             ])
               Expanded(
                 child: Padding(
@@ -213,13 +257,25 @@ class DocumentCapture extends StatelessWidget {
                   child: panel(
                     Row(
                       children: [
-                        Icon(
-                          captures > idx
-                              ? Icons.check_circle_outline
-                              : Icons.badge_outlined,
-                          color: captures > idx ? green : muted,
-                          size: 18,
-                        ),
+                        if (photo != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Image.memory(
+                              photo,
+                              width: 32,
+                              height: 32,
+                              fit: BoxFit.cover,
+                              semanticLabel: '$label capturé',
+                            ),
+                          )
+                        else
+                          Icon(
+                            captures > idx
+                                ? Icons.check_circle_outline
+                                : Icons.badge_outlined,
+                            color: captures > idx ? green : muted,
+                            size: 18,
+                          ),
                         const SizedBox(width: 9),
                         Flexible(
                           child: Column(
@@ -384,7 +440,7 @@ class AccountReady extends StatelessWidget {
                 children: [
                   const Align(
                     alignment: Alignment.centerRight,
-                    child: BeaLogo(size: 36),
+                    child: BeaLogo(size: 36, heroTag: beaBrandHeroTag),
                   ),
                   const Center(child: ApprovalSeal(size: 124, color: green)),
                   const SizedBox(height: 22),
@@ -399,7 +455,7 @@ class AccountReady extends StatelessWidget {
                     delay: const Duration(milliseconds: 150),
                     child: Text(
                       dossierId == null
-                          ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
+                          ? 'Bienvenue chez BEA. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
                           : enrolled
                           ? 'Dossier $dossierId soumis.${customerNumber != null ? ' Numéro client : $customerNumber.' : ''} Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
                           : 'Dossier $dossierId soumis.${customerNumber != null ? ' Numéro client : $customerNumber.' : ''} Le serveur n’a pas confirmé l’enrôlement biométrique.',
@@ -447,11 +503,11 @@ class AccountReady extends StatelessWidget {
                     child: Column(
                       children: [
                         for (final step in [
-                          'Informations personnelles',
+                          'Pièce d’identité',
+                          'Informations & résidence',
                           dossierId == null
                               ? 'Numéro de mobile'
                               : 'Numéro de mobile (code simulé)',
-                          'Pièce d’identité',
                           'Biométrie & vivacité',
                         ])
                           Padding(

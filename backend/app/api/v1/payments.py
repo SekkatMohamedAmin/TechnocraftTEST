@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, WebSocket, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
+from app.ai.verification_adapter import VerificationAdapter
 from app.api.v1.kyc import get_verification_adapter
+from app.api.v1.liveness_guidance import evaluate_guidance_http, require_ws_account_user_id, stream_guidance_websocket
 from app.core.config import Settings
 from app.db.session import get_db
 from app.schemas.biometric import PaymentVerificationChallengeResponse, PaymentVerificationResultResponse
+from app.schemas.kyc import LiveGuidanceResponse
 from app.schemas.wallet import (
     PaymentAuthorizeRequest,
     PaymentAuthorizeResponse,
@@ -114,3 +117,37 @@ async def upload_payment_verification_video(
         )
     finally:
         delete_media(media.path)
+
+
+@router.post("/verifications/{verification_id}/guide", response_model=LiveGuidanceResponse)
+async def guide_payment_verification_frame(
+    verification_id: str,
+    request: Request,
+    target_step: str = Query(default="CENTER"),
+    db: Session = Depends(get_db),
+    adapter: VerificationAdapter = Depends(get_verification_adapter),
+    current_user: AuthenticatedUser = Depends(get_current_account_user),
+) -> LiveGuidanceResponse:
+    """Evaluate one preview frame for real-time step-up UX coaching (does not verify payment)."""
+    await run_in_threadpool(step_up_service.check_video_upload_allowed, db, verification_id, current_user.user_id)
+    return await evaluate_guidance_http(request, target_step, adapter)
+
+
+@router.websocket("/verifications/{verification_id}/guide")
+async def guide_payment_verification_ws(
+    websocket: WebSocket,
+    verification_id: str,
+    token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> None:
+    """WebSocket stream for real-time AI head-turn guidance during payment step-up."""
+    cfg: Settings = websocket.app.state.settings
+    user_id = await require_ws_account_user_id(websocket, token, cfg)
+    if user_id is None:
+        return
+    try:
+        await run_in_threadpool(step_up_service.check_video_upload_allowed, db, verification_id, user_id)
+    except Exception:
+        await websocket.close(code=4403)
+        return
+    await stream_guidance_websocket(websocket)

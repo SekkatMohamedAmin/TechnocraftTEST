@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
 import '../../features/auth/dev_session.dart';
+import '../camera/frame_encoder.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
+import '../network/ws_client.dart';
 import '../storage/token_store.dart';
 import 'bank_backend.dart';
 
@@ -27,8 +29,10 @@ class ApiBankBackend extends BankBackend {
   @override
   bool get isLive => true;
 
+  String _userLabel = devUser;
+
   @override
-  String get userLabel => devUser;
+  String get userLabel => _userLabel;
 
   static String _id(String value) => Uri.encodeComponent(value);
 
@@ -73,15 +77,22 @@ class ApiBankBackend extends BankBackend {
   }
 
   @override
-  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async {
+  Future<String> verifyLogin(String loginVerificationId) async {
     final json = await _api.post(
       '/api/v1/auth/login/verify',
       body: {'login_verification_id': loginVerificationId},
       timeout: AppConfig.uploadTimeout,
     );
-    final token = _string(json, 'access_token');
     final userId = _string(json, 'user_id');
-    await _store.saveSession(token: token, userId: userId);
+    final session = DevSession.fromJson(json, userId);
+    _userLabel = session.userId;
+    await _store.saveSession(token: session.token, userId: session.userId);
+    return session.userId;
+  }
+
+  @override
+  Future<UserProfile> verifyBiometricLogin(String loginVerificationId) async {
+    await verifyLogin(loginVerificationId);
     return me();
   }
 
@@ -140,20 +151,40 @@ class ApiBankBackend extends BankBackend {
     String sessionId, {
     required ChallengeStep targetStep,
     required Uint8List jpegBytes,
-  }) async {
-    final json = await _api.postBytes(
-      '/api/v1/kyc/sessions/${_id(sessionId)}/liveness/guide',
-      bytes: jpegBytes,
-      contentType: 'image/jpeg',
-      query: {'target_step': targetStep.name.toUpperCase()},
-    );
-    return LiveGuidance(
-      faceDetected: json['face_detected'] == true,
-      stepSatisfied: json['step_satisfied'] == true,
-      hint: '${json['hint'] ?? ''}',
-      message: '${json['message'] ?? ''}',
-    );
-  }
+  }) => _postGuidanceFrame(
+    _api,
+    '/api/v1/kyc/sessions/${_id(sessionId)}/liveness/guide',
+    targetStep: targetStep,
+    frameBytes: jpegBytes,
+    contentType: 'image/jpeg',
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openKycGuidanceSession(
+    String sessionId,
+  ) async => ApiGuidanceSession(
+    api: _api,
+    guidePath: '/api/v1/kyc/sessions/${_id(sessionId)}/liveness/guide',
+    authenticated: true,
+  );
+
+  @override
+  Future<LivenessGuidanceSession?> openPaymentGuidanceSession(
+    String verificationId,
+  ) async => ApiGuidanceSession(
+    api: _api,
+    guidePath: '/api/v1/payments/verifications/${_id(verificationId)}/guide',
+    authenticated: true,
+  );
+
+  static LivenessGuidanceSession openLoginGuidanceSession(
+    ApiClient api,
+    String loginVerificationId,
+  ) => ApiGuidanceSession(
+    api: api,
+    guidePath: '/api/v1/auth/login/${Uri.encodeComponent(loginVerificationId)}/guide',
+    authenticated: false,
+  );
 
   @override
   Future<KycSession> uploadLivenessVideo(
@@ -534,4 +565,125 @@ class ApiBankBackend extends BankBackend {
 
   static DateTime? _date(Object? value) =>
       value is String ? DateTime.tryParse(value) : null;
+}
+
+LiveGuidance _parseLiveGuidance(Map<String, dynamic> json) => LiveGuidance(
+  faceDetected: json['face_detected'] == true,
+  stepSatisfied: json['step_satisfied'] == true,
+  hint: '${json['hint'] ?? ''}',
+  message: '${json['message'] ?? ''}',
+  qualityStatus: '${json['quality_status'] ?? 'UNKNOWN'}',
+  detectedPose: json['detected_pose']?.toString(),
+  poseProgress: json['pose_progress'] is num
+      ? (json['pose_progress'] as num).toDouble().clamp(0.0, 1.0)
+      : (json['step_satisfied'] == true ? 1.0 : 0.0),
+);
+
+Future<LiveGuidance> _postGuidanceFrame(
+  ApiClient api,
+  String path, {
+  required ChallengeStep targetStep,
+  required Uint8List frameBytes,
+  required String contentType,
+}) async {
+  final json = await api.postBytes(
+    path,
+    bytes: frameBytes,
+    contentType: contentType,
+    query: {'target_step': targetStep.name.toUpperCase()},
+  );
+  return _parseLiveGuidance(json);
+}
+
+/// Persistent WebSocket AI guidance session with automatic REST POST fallback.
+class ApiGuidanceSession implements LivenessGuidanceSession {
+  ApiGuidanceSession({
+    required this.api,
+    required this.guidePath,
+    required this.authenticated,
+  });
+
+  final ApiClient api;
+  final String guidePath;
+  final bool authenticated;
+
+  GuidanceSocket? _socket;
+  bool _connecting = false;
+  bool _closed = false;
+  int _wsFailures = 0;
+
+  Future<GuidanceSocket?> _ensureSocket() async {
+    if (_closed || _wsFailures >= 2) return null;
+    if (_socket != null && !_socket!.isClosed) return _socket;
+    if (_connecting) return null;
+    _connecting = true;
+    try {
+      Map<String, String>? query;
+      final headers = <String, String>{};
+      if (authenticated) {
+        final token = await api.readAccessToken();
+        if (token != null && token.isNotEmpty) {
+          query = {'token': token};
+          headers['Authorization'] = 'Bearer $token';
+        }
+      }
+      final ws = await connectGuidanceSocket(
+        api.webSocketUri(guidePath, query: query),
+        headers: headers,
+      );
+      if (ws == null || _closed) {
+        await ws?.close();
+        _wsFailures++;
+        return null;
+      }
+      _socket = ws;
+      _wsFailures = 0;
+      return ws;
+    } catch (_) {
+      _wsFailures++;
+      return null;
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  @override
+  Future<LiveGuidance?> evaluate(
+    ChallengeStep targetStep,
+    Uint8List frameBytes, {
+    String contentType = 'image/png',
+  }) async {
+    if (_closed || frameBytes.isEmpty) return null;
+    final ws = await _ensureSocket();
+    if (ws != null) {
+      final res = await ws.sendBinaryAndReceiveJson(
+        encodeGuidedBinaryFrame(targetStep, frameBytes),
+      );
+      if (res != null) {
+        return _parseLiveGuidance(res);
+      }
+      await _socket?.close();
+      _socket = null;
+      _wsFailures++;
+    }
+    try {
+      return await _postGuidanceFrame(
+        api,
+        guidePath,
+        targetStep: targetStep,
+        frameBytes: frameBytes,
+        contentType: contentType,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    final socket = _socket;
+    _socket = null;
+    await socket?.close();
+  }
 }

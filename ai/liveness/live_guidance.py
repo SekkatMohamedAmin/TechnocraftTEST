@@ -20,8 +20,13 @@ from ai.quality.quality_assessor import QualityAssessor
 GuidanceHint = Literal[
     "NO_FACE",
     "MULTIPLE_FACES",
+    "CENTER_FACE",
     "MOVE_CLOSER",
+    "MOVE_BACK",
     "IMPROVE_LIGHTING",
+    "LEVEL_HEAD",
+    "TURN_LESS",
+    "WRONG_DIRECTION",
     "TURN_LEFT",
     "TURN_RIGHT",
     "FACE_CENTER",
@@ -44,14 +49,34 @@ class LiveGuidanceResult:
     step_satisfied: bool
     hint: GuidanceHint
     message: str
+    pose_progress: float = 0.0
 
 
 def _direction_hint(target_step: ChallengeStep) -> tuple[GuidanceHint, str]:
     if target_step == "LEFT":
-        return "TURN_LEFT", "Tournez légèrement la tête vers la gauche."
+        return "TURN_LEFT", "Tournez modérément la tête dans le sens indiqué."
     if target_step == "RIGHT":
-        return "TURN_RIGHT", "Tournez légèrement la tête vers la droite."
-    return "FACE_CENTER", "Regardez droit vers la caméra."
+        return "TURN_RIGHT", "Tournez modérément la tête dans le sens indiqué."
+    return "FACE_CENTER", "Regardez bien face à la caméra."
+
+
+def _compute_pose_progress(
+    yaw: Optional[float],
+    target_step: ChallengeStep,
+    cfg: ActiveChallengeConfig,
+) -> float:
+    if yaw is None:
+        return 0.0
+    if target_step == "CENTER":
+        excess = abs(yaw) - cfg.center_yaw_threshold
+        if excess <= 0.0:
+            return 1.0
+        span = max(1e-3, cfg.turn_yaw_threshold - cfg.center_yaw_threshold)
+        return round(max(0.0, 1.0 - (excess / span)), 3)
+    signed = -yaw if target_step == "LEFT" else yaw
+    if signed <= 0.0:
+        return 0.0
+    return round(min(1.0, signed / max(1e-3, cfg.turn_yaw_threshold)), 3)
 
 
 def evaluate_live_guidance_frame(
@@ -88,7 +113,7 @@ def evaluate_live_guidance_frame(
             target_step=target_step,
             step_satisfied=False,
             hint="NO_FACE",
-            message="Placez votre visage dans le cadre.",
+            message="Placez votre visage dans l'ovale.",
         )
 
     if det.status != "OK":
@@ -106,35 +131,60 @@ def evaluate_live_guidance_frame(
 
     face = det.selected_face
     qual = quality_assessor.assess(frame_bgr, det)
+    yaw = compute_yaw_ratio(face.landmarks_5pt, mirrored=cfg.frames_mirrored)
+    pose = classify_pose(yaw, cfg) if yaw is not None else None
+    yaw_out = round(yaw, 4) if yaw is not None else None
+    progress = _compute_pose_progress(yaw, target_step, cfg)
+
     if qual.decision == "RETAKE_REQUIRED":
-        reasons_text = " ".join(qual.reasons)
-        if "FACE_TOO_SMALL" in reasons_text or "BBOX_TOO_SMALL" in reasons_text or "relative_face_size" in reasons_text:
+        metrics = qual.metrics
+        vis_m = metrics.get("face_visibility_boundary")
+        rel_m = metrics.get("relative_face_size")
+        bbox_m = metrics.get("bbox_dimensions")
+        bright_m = metrics.get("illumination_brightness")
+        sharp_m = metrics.get("sharpness_laplacian")
+        roll_m = metrics.get("pose_roll_deg")
+        yaw_m = metrics.get("pose_yaw_proxy")
+
+        def _make_quality_issue(hint: GuidanceHint, message: str, keep_progress: float = 0.0) -> LiveGuidanceResult:
             return LiveGuidanceResult(
                 face_detected=True,
                 face_count=1,
                 quality_status=qual.decision,
-                yaw_ratio=None,
-                detected_pose=None,
+                yaw_ratio=yaw_out,
+                detected_pose=pose,
                 target_step=target_step,
                 step_satisfied=False,
-                hint="MOVE_CLOSER",
-                message="Approchez-vous un peu de la caméra.",
-            )
-        if "TOO_DARK" in reasons_text or "OVEREXPOSED" in reasons_text or "BLURRY" in reasons_text or "illumination" in reasons_text or "sharpness" in reasons_text:
-            return LiveGuidanceResult(
-                face_detected=True,
-                face_count=1,
-                quality_status=qual.decision,
-                yaw_ratio=None,
-                detected_pose=None,
-                target_step=target_step,
-                step_satisfied=False,
-                hint="IMPROVE_LIGHTING",
-                message="Améliorez l'éclairage et restez stable.",
+                hint=hint,
+                message=message,
+                pose_progress=keep_progress,
             )
 
-    yaw = compute_yaw_ratio(face.landmarks_5pt, mirrored=cfg.frames_mirrored)
-    if yaw is None:
+        if vis_m is not None and vis_m.status == "FAIL":
+            return _make_quality_issue("CENTER_FACE", "Centrez votre visage dans l'ovale.")
+        if rel_m is not None and rel_m.status == "FAIL":
+            if "too close" in rel_m.explanation.lower():
+                return _make_quality_issue("MOVE_BACK", "Éloignez-vous légèrement de la caméra.")
+            return _make_quality_issue("MOVE_CLOSER", "Approchez-vous un peu de la caméra.")
+        if bbox_m is not None and bbox_m.status == "FAIL":
+            return _make_quality_issue("MOVE_CLOSER", "Approchez-vous un peu de la caméra.")
+        if bright_m is not None and bright_m.status == "FAIL":
+            if "overexposed" in bright_m.explanation.lower():
+                return _make_quality_issue("IMPROVE_LIGHTING", "Lumière trop forte : évitez le contre-jour.")
+            return _make_quality_issue("IMPROVE_LIGHTING", "Éclairage insuffisant : placez-vous face à la lumière.")
+        if yaw_m is not None and yaw_m.status == "FAIL":
+            return _make_quality_issue("TURN_LESS", "Rotation excessive : tournez modérément (~30°).", progress)
+        if roll_m is not None and roll_m.status == "FAIL":
+            return _make_quality_issue("LEVEL_HEAD", "Gardez la tête droite sans la pencher.")
+        if sharp_m is not None and sharp_m.status == "FAIL":
+            return _make_quality_issue("HOLD_STEADY", "Image floue : restez stable un instant.", progress)
+        reasons_text = " ".join(qual.reasons)
+        if "FACE_TOO_SMALL" in reasons_text or "BBOX_TOO_SMALL" in reasons_text:
+            return _make_quality_issue("MOVE_CLOSER", "Approchez-vous un peu de la caméra.")
+        if "TOO_DARK" in reasons_text or "OVEREXPOSED" in reasons_text:
+            return _make_quality_issue("IMPROVE_LIGHTING", "Améliorez l'éclairage et restez stable.")
+
+    if yaw is None or pose is None:
         return LiveGuidanceResult(
             face_detected=True,
             face_count=1,
@@ -147,18 +197,38 @@ def evaluate_live_guidance_frame(
             message="Approchez-vous pour détecter vos repères faciaux.",
         )
 
-    pose = classify_pose(yaw, cfg)
     if pose == target_step:
         return LiveGuidanceResult(
             face_detected=True,
             face_count=1,
             quality_status=qual.decision,
-            yaw_ratio=round(yaw, 4),
+            yaw_ratio=yaw_out,
             detected_pose=pose,
             target_step=target_step,
             step_satisfied=True,
             hint="STEP_COMPLETE",
-            message="Parfait ! Maintenez cette position…",
+            message="Parfait ! Gardez le visage bien centré…"
+            if target_step == "CENTER"
+            else "Parfait ! Maintenez cette position…",
+            pose_progress=1.0,
+        )
+
+    opposite_turn = (
+        (target_step == "LEFT" and (pose == "RIGHT" or yaw >= cfg.center_yaw_threshold))
+        or (target_step == "RIGHT" and (pose == "LEFT" or yaw <= -cfg.center_yaw_threshold))
+    )
+    if opposite_turn:
+        return LiveGuidanceResult(
+            face_detected=True,
+            face_count=1,
+            quality_status=qual.decision,
+            yaw_ratio=yaw_out,
+            detected_pose=pose,
+            target_step=target_step,
+            step_satisfied=False,
+            hint="WRONG_DIRECTION",
+            message="Côté opposé : tournez la tête vers la flèche indiquée.",
+            pose_progress=0.0,
         )
 
     if pose == "AMBIGUOUS":
@@ -166,12 +236,13 @@ def evaluate_live_guidance_frame(
             face_detected=True,
             face_count=1,
             quality_status=qual.decision,
-            yaw_ratio=round(yaw, 4),
+            yaw_ratio=yaw_out,
             detected_pose=pose,
             target_step=target_step,
             step_satisfied=False,
             hint="TURN_MORE",
             message="Tournez encore un peu la tête." if target_step != "CENTER" else "Revenez bien au centre.",
+            pose_progress=progress,
         )
 
     hint, msg = _direction_hint(target_step)
@@ -179,10 +250,11 @@ def evaluate_live_guidance_frame(
         face_detected=True,
         face_count=1,
         quality_status=qual.decision,
-        yaw_ratio=round(yaw, 4),
+        yaw_ratio=yaw_out,
         detected_pose=pose,
         target_step=target_step,
         step_satisfied=False,
         hint=hint,
         message=msg,
+        pose_progress=progress,
     )

@@ -1,136 +1,100 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
+  CreateStaffAgentResponse,
+  KycQueueQuery,
+  StaffAgentItem,
   StaffAuditEvent,
+  StaffDepartment,
   StaffKYCQueueItem,
   StaffKYCSessionDetail,
+  StaffLoginTrackingItem,
+  StaffRole,
+  StaffTelemetrySummary,
   StaffTokenResponse,
+  createStaffAgent,
   fetchAuditEvents,
   fetchKycQueue,
   fetchKycSessionDetail,
+  fetchLogins,
+  fetchStaffAgents,
   staffLogin,
   submitKycDecision,
-  subscribeKycQueueStream,
+  subscribeTelemetryStream,
   unlockCustomerAccount,
+  updateStaffAgent,
 } from "./api";
 
-type Tab = "queue" | "audit" | "unlock";
+type Tab = "telemetry" | "queue" | "logins" | "agents" | "audit";
+
+const ALL_PERMISSIONS = [
+  "kyc:read",
+  "kyc:decide",
+  "ai_scores:read",
+  "documents:inspect",
+  "logins:read",
+  "audit:read",
+  "users:unlock",
+  "staff:manage",
+];
 
 interface StageEntry {
+  branch?: string;
   stage?: string;
   status?: string;
   latency_ms?: number;
-  reason?: string;
   detail?: string;
-  metrics?: Record<string, unknown>;
+  reason?: string;
+  data?: Record<string, unknown>;
 }
 
-function statusBadgeClass(status: string | undefined): string {
+function badgeClass(status: string | undefined): string {
   const s = (status ?? "").toUpperCase();
-  if (s === "PASS" || s === "APPROVED" || s === "MATCH" || s === "ACCEPTABLE") return "badge badge-pass";
-  if (s === "FAIL" || s === "REJECTED" || s === "FACE_MISMATCH" || s === "RETAKE_REQUIRED") return "badge badge-fail";
-  if (s === "WARNING" || s === "MANUAL_REVIEW" || s === "REVIEW" || s === "RETRY") return "badge badge-warn";
-  return "badge";
+  if (["OK", "PASS", "APPROVED", "BIOMETRIC_APPROVED", "MATCH", "ACCEPTABLE", "ACTIVE", "CONSUMED", "PARSED"].includes(s)) {
+    return "badge badge-pass";
+  }
+  if (["FAIL", "REJECTED", "BIOMETRIC_REJECTED", "FACE_MISMATCH", "RETAKE_REQUIRED", "LOCKED_REVERIFY", "ERROR"].includes(s)) {
+    return "badge badge-fail";
+  }
+  if (["WARNING", "MANUAL_REVIEW", "REVIEW", "RETRY", "SKIPPED"].includes(s)) {
+    return "badge badge-warn";
+  }
+  return "badge badge-info";
 }
 
 function fmtScore(val: unknown): string {
   return typeof val === "number" ? val.toFixed(4) : "N/A";
 }
 
-function renderAiDiagnostics(detail: StaffKYCSessionDetail) {
-  const pipe = detail.pipeline_result as Record<string, unknown> | null;
-  const ver = detail.verification_result as Record<string, unknown> | null;
-  const thresholds = (pipe?.thresholds as Record<string, unknown> | undefined) ?? {};
-  const stages = Array.isArray(pipe?.stages) ? (pipe.stages as StageEntry[]) : [];
-  const decision = String(pipe?.decision ?? ver?.overall_status ?? detail.state);
-  const reason = String(pipe?.reason ?? ver?.reason ?? "No verification has run yet.");
-  const bannerKind =
-    decision === "APPROVED" || decision === "MATCH"
-      ? "pass"
-      : decision === "REJECTED" || decision === "FACE_MISMATCH" || decision.includes("FAIL")
-      ? "fail"
-      : "warn";
-
-  const mrz = (detail.document_metadata?.mrz_data as Record<string, unknown> | undefined) ?? null;
-  const mrzFields = (mrz?.fields as Record<string, unknown> | undefined) ?? null;
-
+function ScoreCard({
+  label,
+  value,
+  threshold,
+  calibrated,
+}: {
+  label: string;
+  value: unknown;
+  threshold: number;
+  calibrated?: boolean;
+}) {
+  const num = typeof value === "number" ? value : null;
+  const pct = num !== null ? Math.max(0, Math.min(100, num * 100)) : 0;
+  const passed = num !== null && num >= threshold;
   return (
-    <div>
-      <div className={`diag-banner ${bannerKind}`}>
-        <strong>AI Diagnosis:</strong> <span className={statusBadgeClass(decision)}>{decision}</span>{" "}
-        <span>— {reason}</span>
+    <div className="diag-card">
+      <div className="diag-label">{label}</div>
+      <div className="diag-value">{fmtScore(value)}</div>
+      <div className="score-bar-track">
+        <div
+          className="score-bar-fill"
+          style={{
+            width: `${pct}%`,
+            background: num === null ? "#94a3b8" : passed ? "#16a34a" : "#dc2626",
+          }}
+        />
       </div>
-
-      {pipe && (
-        <div className="diag-grid">
-          <div className="diag-card">
-            <div className="diag-label">Face Similarity (SFace)</div>
-            <div className="diag-value">{fmtScore(pipe.face_similarity)}</div>
-            <div className="muted">Threshold: {fmtScore(thresholds.identity_match_threshold ?? 0.363)}</div>
-          </div>
-          <div className="diag-card">
-            <div className="diag-label">Passive Liveness (PAD)</div>
-            <div className="diag-value">{fmtScore(pipe.liveness_score)}</div>
-            <div className="muted">Threshold: {fmtScore(thresholds.liveness_score_threshold ?? 0.5)}</div>
-          </div>
-          <div className="diag-card">
-            <div className="diag-label">Image Quality</div>
-            <div className="diag-value">{fmtScore(pipe.quality_score)}</div>
-            <div className="muted">Minimum: {fmtScore(thresholds.minimum_quality_score ?? 0.5)}</div>
-          </div>
-        </div>
-      )}
-
-      {stages.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <h4>Stage-by-Stage AI Execution</h4>
-          <table className="audit-table">
-            <thead>
-              <tr>
-                <th>Stage</th>
-                <th>Status</th>
-                <th>Latency</th>
-                <th>Why / Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stages.map((st, idx) => (
-                <tr key={`${st.stage ?? "stage"}-${idx}`}>
-                  <td>
-                    <strong>{st.stage ?? `stage_${idx}`}</strong>
-                  </td>
-                  <td>
-                    <span className={statusBadgeClass(st.status)}>{st.status ?? "-"}</span>
-                  </td>
-                  <td>{typeof st.latency_ms === "number" ? `${st.latency_ms.toFixed(1)} ms` : "-"}</td>
-                  <td>{st.reason || st.detail || (st.metrics ? JSON.stringify(st.metrics) : "-")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {mrz && (
-        <div className="diag-banner" style={{ marginTop: 12 }}>
-          <strong>Document MRZ OCR:</strong> <span className={statusBadgeClass(String(mrz.status))}>{String(mrz.status)}</span>{" "}
-          <span>— {String(mrz.detail ?? "")}</span>
-          {mrzFields && (
-            <div className="muted" style={{ marginTop: 4 }}>
-              {String(mrzFields.surname ?? "")} {String(mrzFields.given_names ?? "")} | Doc:{" "}
-              {String(mrzFields.document_number ?? "-")} | DOB: {String(mrzFields.date_of_birth ?? "-")} | Checksum:{" "}
-              {mrzFields.checksum_valid ? "VALID" : "MISMATCH"}
-            </div>
-          )}
-        </div>
-      )}
-
-      <details className="raw-json">
-        <summary>Raw Server Pipeline &amp; Verification JSON</summary>
-        <h4>Server-Side Pipeline Result (Staff Only)</h4>
-        <pre className="json-box">{JSON.stringify(detail.pipeline_result, null, 2)}</pre>
-        <h4>Public Verification Result</h4>
-        <pre className="json-box">{JSON.stringify(detail.verification_result, null, 2)}</pre>
-      </details>
+      <div className="muted">
+        Threshold: {threshold.toFixed(3)} {calibrated === false ? "(uncalibrated)" : ""}
+      </div>
     </div>
   );
 }
@@ -143,38 +107,99 @@ export default function App() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  const [tab, setTab] = useState<Tab>("queue");
-  const [queueStateFilter, setQueueStateFilter] = useState("MANUAL_REVIEW");
+  const [tab, setTab] = useState<Tab>("telemetry");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  // Live Telemetry SSE
+  const [sseStatus, setSseStatus] = useState("Connecting...");
+  const [summary, setSummary] = useState<StaffTelemetrySummary | null>(null);
+  const [liveSessions, setLiveSessions] = useState<StaffKYCQueueItem[]>([]);
+  const [liveLogins, setLiveLogins] = useState<StaffLoginTrackingItem[]>([]);
+
+  // KYC Queue search/filter/sort
+  const [queueFilter, setQueueFilter] = useState<KycQueueQuery>({
+    state: "MANUAL_REVIEW",
+    q: "",
+    document_type: "ALL",
+    reason: "",
+    min_similarity: "",
+    max_similarity: "",
+    sort_by: "updated_at",
+    sort_dir: "desc",
+  });
   const [queue, setQueue] = useState<StaffKYCQueueItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<StaffKYCSessionDetail | null>(null);
   const [decisionNote, setDecisionNote] = useState("");
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [sseStatus, setSseStatus] = useState<string>("Connecting...");
 
+  // Biometric logins tab
+  const [logins, setLogins] = useState<StaffLoginTrackingItem[]>([]);
+  const [loginQuery, setLoginQuery] = useState("");
+  const [loginStatusFilter, setLoginStatusFilter] = useState("ALL");
+
+  // Agents ABAC tab
+  const [agents, setAgents] = useState<StaffAgentItem[]>([]);
+  const [agentQuery, setAgentQuery] = useState("");
+  const [agentRoleFilter, setAgentRoleFilter] = useState("ALL");
+  const [newAgentUsername, setNewAgentUsername] = useState("");
+  const [newAgentPassword, setNewAgentPassword] = useState("");
+  const [newAgentRole, setNewAgentRole] = useState<StaffRole>("REVIEWER");
+  const [newAgentDept, setNewAgentDept] = useState<StaffDepartment>("KYC_OPERATIONS");
+  const [newAgentWilaya, setNewAgentWilaya] = useState("ALL");
+  const [newAgentClearance, setNewAgentClearance] = useState(2);
+  const [newAgentPerms, setNewAgentPerms] = useState<string[]>([
+    "kyc:read",
+    "kyc:decide",
+    "ai_scores:read",
+    "documents:inspect",
+    "logins:read",
+    "audit:read",
+  ]);
+  const [createdAgent, setCreatedAgent] = useState<CreateStaffAgentResponse | null>(null);
+
+  // Audit tab
   const [auditEvents, setAuditEvents] = useState<StaffAuditEvent[]>([]);
-  const [unlockUserId, setUnlockUserId] = useState("");
+  const [auditQuery, setAuditQuery] = useState("");
+  const [auditTypeFilter, setAuditTypeFilter] = useState("ALL");
 
+  const hasPerm = useCallback(
+    (perm: string) => Boolean(session && (session.role === "ADMIN" || session.permissions.includes(perm))),
+    [session],
+  );
+
+  // Live SSE Telemetry stream
   useEffect(() => {
     if (!session) return;
     setSseStatus("Connecting SSE...");
-    const unsubscribe = subscribeKycQueueStream(
+    const unsubscribe = subscribeTelemetryStream(
       session.access_token,
-      queueStateFilter,
-      (items) => {
-        setQueue(items);
-        setSseStatus(`Live SSE (${items.length} items)`);
+      (payload) => {
+        setSummary(payload.summary);
+        setLiveSessions(payload.recent_sessions);
+        setLiveLogins(payload.recent_logins);
+        setSseStatus("Live SSE Connected");
       },
-      (err) => {
-        setSseStatus(`SSE fallback: ${err}`);
-        void fetchKycQueue(session.access_token, queueStateFilter)
-          .then(setQueue)
-          .catch((e) => setActionError(e instanceof Error ? e.message : String(e)));
-      },
+      (err) => setSseStatus(`SSE warning: ${err}`),
     );
     return unsubscribe;
-  }, [session, queueStateFilter]);
+  }, [session]);
+
+  const loadQueue = useCallback(async () => {
+    if (!session) return;
+    try {
+      const items = await fetchKycQueue(session.access_token, queueFilter);
+      setQueue(items);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  }, [session, queueFilter]);
+
+  useEffect(() => {
+    if (session && tab === "queue") {
+      void loadQueue();
+    }
+  }, [session, tab, loadQueue]);
 
   useEffect(() => {
     if (!session || !selectedId) {
@@ -186,12 +211,47 @@ export default function App() {
       .catch((e) => setActionError(e instanceof Error ? e.message : String(e)));
   }, [session, selectedId]);
 
+  const loadLogins = useCallback(async () => {
+    if (!session || !hasPerm("logins:read")) return;
+    try {
+      const items = await fetchLogins(session.access_token, { q: loginQuery, status: loginStatusFilter });
+      setLogins(items);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  }, [session, hasPerm, loginQuery, loginStatusFilter]);
+
   useEffect(() => {
-    if (!session || tab !== "audit") return;
-    void fetchAuditEvents(session.access_token)
-      .then(setAuditEvents)
-      .catch((e) => setActionError(e instanceof Error ? e.message : String(e)));
-  }, [session, tab]);
+    if (session && tab === "logins") void loadLogins();
+  }, [session, tab, loadLogins]);
+
+  const loadAgents = useCallback(async () => {
+    if (!session || !hasPerm("staff:manage")) return;
+    try {
+      const items = await fetchStaffAgents(session.access_token, { q: agentQuery, role: agentRoleFilter });
+      setAgents(items);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  }, [session, hasPerm, agentQuery, agentRoleFilter]);
+
+  useEffect(() => {
+    if (session && tab === "agents") void loadAgents();
+  }, [session, tab, loadAgents]);
+
+  const loadAudit = useCallback(async () => {
+    if (!session || !hasPerm("audit:read")) return;
+    try {
+      const items = await fetchAuditEvents(session.access_token, { q: auditQuery, event_type: auditTypeFilter });
+      setAuditEvents(items);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  }, [session, hasPerm, auditQuery, auditTypeFilter]);
+
+  useEffect(() => {
+    if (session && tab === "audit") void loadAudit();
+  }, [session, tab, loadAudit]);
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
@@ -217,26 +277,64 @@ export default function App() {
       const res = await submitKycDecision(session.access_token, detail.session_id, decision, decisionNote.trim());
       setActionMessage(`Session ${res.session_id} transitioned to ${res.state}.`);
       setDecisionNote("");
-      const updated = await fetchKycQueue(session.access_token, queueStateFilter);
-      setQueue(updated);
-      setSelectedId(null);
-      setDetail(null);
+      await loadQueue();
+      const updated = await fetchKycSessionDetail(session.access_token, detail.session_id);
+      setDetail(updated);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Decision failed");
     }
   }
 
-  async function handleUnlock(e: FormEvent) {
-    e.preventDefault();
+  async function handleUnlockUser(userId: string) {
     if (!session) return;
     setActionError(null);
     setActionMessage(null);
     try {
-      const res = await unlockCustomerAccount(session.access_token, unlockUserId.trim());
+      const res = await unlockCustomerAccount(session.access_token, userId);
       setActionMessage(`Unlocked user ${res.user_id} (status=${res.status}).`);
-      setUnlockUserId("");
+      if (detail?.session_id) {
+        setDetail(await fetchKycSessionDetail(session.access_token, detail.session_id));
+      }
+      if (tab === "logins") await loadLogins();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Unlock failed");
+    }
+  }
+
+  async function handleCreateAgent(e: FormEvent) {
+    e.preventDefault();
+    if (!session) return;
+    setActionError(null);
+    setActionMessage(null);
+    setCreatedAgent(null);
+    try {
+      const created = await createStaffAgent(session.access_token, {
+        username: newAgentUsername.trim(),
+        password: newAgentPassword,
+        role: newAgentRole,
+        department: newAgentDept,
+        wilaya_scope: newAgentWilaya.trim() || "ALL",
+        clearance_level: newAgentClearance,
+        permissions: newAgentPerms,
+      });
+      setCreatedAgent(created);
+      setActionMessage(`Created staff agent ${created.username} (${created.role}, L${created.clearance_level}).`);
+      setNewAgentUsername("");
+      setNewAgentPassword("");
+      await loadAgents();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Agent creation failed");
+    }
+  }
+
+  async function handleToggleAgentActive(agent: StaffAgentItem) {
+    if (!session) return;
+    setActionError(null);
+    try {
+      await updateStaffAgent(session.access_token, agent.staff_id, { active: !agent.active });
+      await loadAgents();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Update failed");
     }
   }
 
@@ -244,11 +342,11 @@ export default function App() {
     return (
       <div className="login-shell">
         <form className="card login-card" onSubmit={handleLogin}>
-          <h2>BEA Staff Review Portal</h2>
-          <p className="muted">Sign in with your CLI-seeded staff credentials and 6-digit TOTP code.</p>
+          <h2>BEA Staff Operations Portal</h2>
+          <p className="muted">ABAC-protected review, AI telemetry, and identity inspection console.</p>
           {loginError && <div className="error-banner">{loginError}</div>}
           <div className="field">
-            <label htmlFor="username">Username</label>
+            <label htmlFor="username">Staff Username</label>
             <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
           </div>
           <div className="field">
@@ -272,21 +370,35 @@ export default function App() {
               required
             />
           </div>
-          <button className="btn btn-primary" type="submit" disabled={loggingIn}>
-            {loggingIn ? "Signing in..." : "Sign In"}
+          <button className="btn btn-primary" type="submit" disabled={loggingIn} style={{ width: "100%" }}>
+            {loggingIn ? "Authenticating..." : "Sign In"}
           </button>
         </form>
       </div>
     );
   }
 
+  const pipe = detail?.pipeline_result as Record<string, unknown> | null;
+  const ver = detail?.verification_result as Record<string, unknown> | null;
+  const thresholds = (pipe?.thresholds as Record<string, unknown> | undefined) ?? {};
+  const stages = Array.isArray(pipe?.stages) ? (pipe.stages as StageEntry[]) : [];
+  const repro = (pipe?.reproducibility as Record<string, unknown> | undefined) ?? null;
+  const totalLatency = typeof pipe?.latency_ms === "number" ? pipe.latency_ms : 0;
+  const docMeta = detail?.document_metadata as Record<string, unknown> | null;
+  const cardValidations = (docMeta?.card_validations as Record<string, Record<string, unknown>> | undefined) ?? null;
+  const mrzData = (docMeta?.mrz_data as Record<string, unknown> | undefined) ?? null;
+  const mrzFields = (mrzData?.fields as Record<string, unknown> | undefined) ?? null;
+
   return (
     <div>
       <header className="topbar">
-        <h1>BEA Biometric KYC — Staff Review Portal</h1>
+        <div>
+          <h1>BEA Biometric KYC — Staff Operations Portal</h1>
+        </div>
         <div className="topbar-meta">
+          <span className="badge badge-info">{sseStatus}</span>
           <span>
-            {session.username} <span className="badge">{session.role}</span>
+            <strong>{session.username}</strong> ({session.role} · {session.department} · L{session.clearance_level})
           </span>
           <button className="btn btn-ghost" type="button" onClick={() => setSession(null)}>
             Sign Out
@@ -296,15 +408,25 @@ export default function App() {
 
       <main className="container">
         <div className="tabs">
+          <button className={`tab-btn ${tab === "telemetry" ? "active" : ""}`} onClick={() => setTab("telemetry")}>
+            Live Onboardings &amp; Logins
+          </button>
           <button className={`tab-btn ${tab === "queue" ? "active" : ""}`} onClick={() => setTab("queue")}>
-            KYC Review Queue
+            KYC Review &amp; AI Inspector
           </button>
-          <button className={`tab-btn ${tab === "audit" ? "active" : ""}`} onClick={() => setTab("audit")}>
-            Audit Log
-          </button>
-          {session.role === "ADMIN" && (
-            <button className={`tab-btn ${tab === "unlock" ? "active" : ""}`} onClick={() => setTab("unlock")}>
-              Account Unlock
+          {hasPerm("logins:read") && (
+            <button className={`tab-btn ${tab === "logins" ? "active" : ""}`} onClick={() => setTab("logins")}>
+              Biometric Logins
+            </button>
+          )}
+          {hasPerm("staff:manage") && (
+            <button className={`tab-btn ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}>
+              Agents &amp; ABAC
+            </button>
+          )}
+          {hasPerm("audit:read") && (
+            <button className={`tab-btn ${tab === "audit" ? "active" : ""}`} onClick={() => setTab("audit")}>
+              Audit Log
             </button>
           )}
         </div>
@@ -312,103 +434,696 @@ export default function App() {
         {actionError && <div className="error-banner">{actionError}</div>}
         {actionMessage && <div className="status-banner">{actionMessage}</div>}
 
+        {tab === "telemetry" && (
+          <div>
+            {summary && (
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <div className="diag-label">Manual Review Queue</div>
+                  <div className="kpi-value">{summary.manual_review_count}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="diag-label">In Progress</div>
+                  <div className="kpi-value">{summary.in_progress_count}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="diag-label">Approved / Submitted</div>
+                  <div className="kpi-value">
+                    {summary.approved_count} / {summary.submitted_count}
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <div className="diag-label">Rejected</div>
+                  <div className="kpi-value">{summary.rejected_count}</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="diag-label">Biometric Logins (24h)</div>
+                  <div className="kpi-value">
+                    {summary.total_logins_24h}{" "}
+                    <span className="muted">({summary.approved_logins_24h} ok)</span>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <div className="diag-label">Locked Accounts</div>
+                  <div className="kpi-value">{summary.locked_users_count}</div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid-equal">
+              <section className="card">
+                <h3>Live Onboarding Activity</h3>
+                <table className="audit-table">
+                  <thead>
+                    <tr>
+                      <th>Session</th>
+                      <th>State</th>
+                      <th>AI Decision</th>
+                      <th>Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {liveSessions.map((s) => (
+                      <tr key={s.session_id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: "3px 8px", fontSize: "0.78rem" }}
+                            onClick={() => {
+                              setSelectedId(s.session_id);
+                              setTab("queue");
+                            }}
+                          >
+                            {s.session_id}
+                          </button>
+                        </td>
+                        <td>
+                          <span className={badgeClass(s.state)}>{s.state}</span>
+                        </td>
+                        <td>{String((s.pipeline_result as Record<string, unknown> | null)?.reason ?? "-")}</td>
+                        <td>{new Date(s.updated_at).toLocaleTimeString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+
+              <section className="card">
+                <h3>Live Biometric Login Activity</h3>
+                <table className="audit-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Status</th>
+                      <th>Attempts</th>
+                      <th>Issued</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {liveLogins.map((l) => (
+                      <tr key={l.login_verification_id}>
+                        <td>
+                          <div>
+                            <strong>{l.customer_number ?? l.user_id}</strong>
+                          </div>
+                          <div className="muted">{l.email ?? "-"}</div>
+                        </td>
+                        <td>
+                          <span className={badgeClass(l.status)}>{l.status}</span>
+                        </td>
+                        <td>{l.attempts}</td>
+                        <td>{new Date(l.issued_at).toLocaleTimeString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          </div>
+        )}
+
         {tab === "queue" && (
-          <div className="grid-2">
-            <section className="card">
+          <div>
+            <section className="card" style={{ marginBottom: 14 }}>
+              <div className="filter-bar">
+                <div className="field">
+                  <label>Search (ID / Name / Email / BEA-# / Reason)</label>
+                  <input
+                    value={queueFilter.q ?? ""}
+                    onChange={(e) => setQueueFilter({ ...queueFilter, q: e.target.value })}
+                    placeholder="kyc_sess_..., BEA-..., KHELIFI..."
+                  />
+                </div>
+                <div className="field">
+                  <label>State</label>
+                  <select
+                    value={queueFilter.state}
+                    onChange={(e) => setQueueFilter({ ...queueFilter, state: e.target.value })}
+                  >
+                    <option value="ALL">ALL</option>
+                    <option value="MANUAL_REVIEW">MANUAL_REVIEW</option>
+                    <option value="BIOMETRIC_APPROVED">BIOMETRIC_APPROVED</option>
+                    <option value="BIOMETRIC_REJECTED">BIOMETRIC_REJECTED</option>
+                    <option value="SUBMITTED">SUBMITTED</option>
+                    <option value="DOCUMENTS_SUBMITTED">DOCUMENTS_SUBMITTED</option>
+                    <option value="BIOMETRIC_PENDING">BIOMETRIC_PENDING</option>
+                    <option value="CREATED">CREATED</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Document Type</label>
+                  <select
+                    value={queueFilter.document_type}
+                    onChange={(e) => setQueueFilter({ ...queueFilter, document_type: e.target.value })}
+                  >
+                    <option value="ALL">ALL</option>
+                    <option value="national_id">national_id</option>
+                    <option value="passport">passport</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Min / Max Similarity</label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      style={{ width: "50%" }}
+                      placeholder="0.0"
+                      value={queueFilter.min_similarity ?? ""}
+                      onChange={(e) => setQueueFilter({ ...queueFilter, min_similarity: e.target.value })}
+                    />
+                    <input
+                      style={{ width: "50%" }}
+                      placeholder="1.0"
+                      value={queueFilter.max_similarity ?? ""}
+                      onChange={(e) => setQueueFilter({ ...queueFilter, max_similarity: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Sort By</label>
+                  <select
+                    value={queueFilter.sort_by}
+                    onChange={(e) => setQueueFilter({ ...queueFilter, sort_by: e.target.value })}
+                  >
+                    <option value="updated_at">Updated Time</option>
+                    <option value="created_at">Created Time</option>
+                    <option value="face_similarity">Face Similarity</option>
+                    <option value="liveness_score">Liveness Score</option>
+                    <option value="quality_score">Quality Score</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Direction</label>
+                  <select
+                    value={queueFilter.sort_dir}
+                    onChange={(e) => setQueueFilter({ ...queueFilter, sort_dir: e.target.value })}
+                  >
+                    <option value="desc">Descending</option>
+                    <option value="asc">Ascending</option>
+                  </select>
+                </div>
+                <button className="btn btn-primary" type="button" onClick={() => void loadQueue()}>
+                  Apply Filters
+                </button>
+              </div>
+            </section>
+
+            <div className="grid-2">
+              <section className="card queue-list">
+                <h3>Sessions ({queue.length})</h3>
+                {queue.length === 0 ? (
+                  <p className="muted">No sessions match current filters.</p>
+                ) : (
+                  queue.map((item) => (
+                    <button
+                      key={item.session_id}
+                      type="button"
+                      className={`queue-item ${selectedId === item.session_id ? "selected" : ""}`}
+                      onClick={() => setSelectedId(item.session_id)}
+                    >
+                      <div>
+                        <strong>{item.session_id}</strong> <span className={badgeClass(item.state)}>{item.state}</span>
+                      </div>
+                      <div className="muted">Owner: {item.owner_user_id}</div>
+                      <div className="muted">
+                        Reason: {String((item.pipeline_result as Record<string, unknown> | null)?.reason ?? "-")}
+                      </div>
+                      <div className="muted">{new Date(item.updated_at).toLocaleString()}</div>
+                    </button>
+                  ))
+                )}
+              </section>
+
+              <section className="card">
+                {!detail ? (
+                  <p className="muted">Select a KYC session to inspect documents, MRZ, and every AI pipeline layer.</p>
+                ) : (
+                  <div>
+                    <div className="layer-header">
+                      <h3 style={{ margin: 0 }}>
+                        {detail.session_id} <span className={badgeClass(detail.state)}>{detail.state}</span>
+                      </h3>
+                      <span className="muted">Total AI Latency: {totalLatency.toFixed(1)} ms</span>
+                    </div>
+
+                    {detail.owner_profile && (
+                      <div className="diag-banner" style={{ marginTop: 10 }}>
+                        <strong>Customer Account:</strong> {detail.owner_profile.customer_number} |{" "}
+                        {detail.owner_profile.full_name ?? "-"} | {detail.owner_profile.email ?? "-"}{" "}
+                        <span className={badgeClass(detail.owner_profile.status)}>{detail.owner_profile.status}</span>
+                        {detail.owner_profile.status === "LOCKED_REVERIFY" && hasPerm("users:unlock") && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ marginLeft: 10, padding: "4px 10px" }}
+                            onClick={() => void handleUnlockUser(detail.owner_profile!.user_id)}
+                          >
+                            Unlock Customer
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Real AI Scores */}
+                    {hasPerm("ai_scores:read") && pipe ? (
+                      <>
+                        <div className="diag-banner warn">
+                          <strong>AI Decision:</strong>{" "}
+                          <span className={badgeClass(String(pipe.decision ?? ver?.overall_status))}>
+                            {String(pipe.decision ?? ver?.overall_status ?? detail.state)}
+                          </span>{" "}
+                          — {String(pipe.reason ?? ver?.reason ?? "-")}
+                        </div>
+                        <div className="diag-grid">
+                          <ScoreCard
+                            label="Face Similarity (SFace)"
+                            value={pipe.face_similarity}
+                            threshold={Number(thresholds.match ?? thresholds.identity_match_threshold ?? 0.363)}
+                            calibrated={Boolean(pipe.thresholds_calibrated)}
+                          />
+                          <ScoreCard
+                            label="Passive Liveness (MiniFASNet)"
+                            value={pipe.liveness_score}
+                            threshold={Number(thresholds.liveness ?? thresholds.liveness_score_threshold ?? 0.5)}
+                            calibrated={Boolean(pipe.thresholds_calibrated)}
+                          />
+                          <ScoreCard
+                            label="Image Quality"
+                            value={pipe.quality_score}
+                            threshold={Number(thresholds.quality ?? thresholds.minimum_quality_score ?? 0.5)}
+                            calibrated={Boolean(pipe.thresholds_calibrated)}
+                          />
+                        </div>
+
+                        <h4>In-Depth AI Pipeline Layers ({stages.length} stages)</h4>
+                        {stages.map((st, idx) => {
+                          const lat = typeof st.latency_ms === "number" ? st.latency_ms : 0;
+                          const latPct = totalLatency > 0 ? Math.min(100, (lat / totalLatency) * 100) : 0;
+                          return (
+                            <div className="layer-card" key={`${st.branch}-${st.stage}-${idx}`}>
+                              <div className="layer-header">
+                                <div>
+                                  <span className="badge">{st.branch ?? "pipeline"}</span>{" "}
+                                  <strong>{st.stage ?? `layer_${idx}`}</strong>
+                                </div>
+                                <div>
+                                  <span className={badgeClass(st.status)}>{st.status ?? "-"}</span>{" "}
+                                  <span className="muted">{lat.toFixed(2)} ms ({latPct.toFixed(0)}%)</span>
+                                </div>
+                              </div>
+                              <div className="muted" style={{ marginTop: 4 }}>
+                                {st.detail || st.reason || "-"}
+                              </div>
+                              {st.data && Object.keys(st.data).length > 0 && (
+                                <pre className="json-box" style={{ marginTop: 6, padding: 8 }}>
+                                  {JSON.stringify(st.data, null, 2)}
+                                </pre>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {repro && Boolean(repro.python_version) && (
+                          <div className="diag-banner">
+                            <strong>Pipeline Reproducibility:</strong> Python {String(repro.python_version)} · OpenCV{" "}
+                            {String(repro.opencv_version)} · Models Verified:{" "}
+                            <span className={badgeClass(repro.models_verified ? "PASS" : "FAIL")}>
+                              {String(repro.models_verified)}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="diag-banner warn">
+                        Raw AI scores are restricted by your ABAC policy (requires <code>ai_scores:read</code>).
+                      </div>
+                    )}
+
+                    {/* Documents & Inspections */}
+                    {hasPerm("documents:inspect") && docMeta && (
+                      <div style={{ marginTop: 14 }}>
+                        <h4>Document &amp; MRZ Inspection</h4>
+                        <div className="diag-grid">
+                          <div className="diag-card">
+                            <div className="diag-label">Document Metadata</div>
+                            <div>Type: {String(docMeta.document_type ?? "-")}</div>
+                            <div>Country: {String(docMeta.document_country ?? "-")}</div>
+                            <div>Sides: {Array.isArray(docMeta.sides_received) ? docMeta.sides_received.join(", ") : "-"}</div>
+                          </div>
+                          {cardValidations?.front && (
+                            <div className="diag-card">
+                              <div className="diag-label">Front Card AI Check</div>
+                              <div>Quality: {String(cardValidations.front.quality ?? "-")}</div>
+                              <div>Face Score: {fmtScore(cardValidations.front.face_score)}</div>
+                              <div className="muted">BBox: {JSON.stringify(cardValidations.front.portrait_bbox)}</div>
+                            </div>
+                          )}
+                          {cardValidations?.back && (
+                            <div className="diag-card">
+                              <div className="diag-label">Back Card Check</div>
+                              <div>Quality: {String(cardValidations.back.quality ?? "-")}</div>
+                              <div>Sharpness: {String(cardValidations.back.sharpness ?? "-")}</div>
+                              <div>Brightness: {String(cardValidations.back.brightness ?? "-")}</div>
+                            </div>
+                          )}
+                          {mrzData && (
+                            <div className="diag-card">
+                              <div className="diag-label">MRZ OCR ({String(mrzData.status)})</div>
+                              {mrzFields ? (
+                                <>
+                                  <div>
+                                    {String(mrzFields.surname)} {String(mrzFields.given_names)}
+                                  </div>
+                                  <div>Doc: {String(mrzFields.document_number)}</div>
+                                  <div>DOB: {String(mrzFields.date_of_birth)}</div>
+                                  <span className={badgeClass(mrzFields.checksum_valid ? "PASS" : "FAIL")}>
+                                    {mrzFields.checksum_valid ? "ICAO VALID" : "CHECKSUM MISMATCH"}
+                                  </span>
+                                </>
+                              ) : (
+                                <div className="muted">{String(mrzData.detail ?? "-")}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Staff Decision */}
+                    {hasPerm("kyc:decide") &&
+                      (detail.state === "MANUAL_REVIEW" ||
+                        ((session.role === "ADMIN" || session.role === "SUPERVISOR") &&
+                          detail.state === "BIOMETRIC_REJECTED")) && (
+                        <div style={{ marginTop: 16 }}>
+                          <div className="field">
+                            <label htmlFor="decision-note">Review Decision Note (min 3 chars)</label>
+                            <textarea
+                              id="decision-note"
+                              rows={3}
+                              value={decisionNote}
+                              onChange={(e) => setDecisionNote(e.target.value)}
+                              placeholder="Document inspection and AI layer assessment..."
+                            />
+                          </div>
+                          <div className="row-actions">
+                            <button
+                              className="btn btn-approve"
+                              type="button"
+                              disabled={decisionNote.trim().length < 3}
+                              onClick={() => void handleDecision("APPROVE")}
+                            >
+                              Approve KYC
+                            </button>
+                            <button
+                              className="btn btn-reject"
+                              type="button"
+                              disabled={decisionNote.trim().length < 3}
+                              onClick={() => void handleDecision("REJECT")}
+                            >
+                              Reject KYC
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                    <details className="raw-json">
+                      <summary>Raw Session JSON &amp; Audit Events ({detail.audit_events.length})</summary>
+                      <pre className="json-box">{JSON.stringify(detail, null, 2)}</pre>
+                    </details>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {tab === "logins" && hasPerm("logins:read") && (
+          <section className="card">
+            <div className="filter-bar">
               <div className="field">
-                <label htmlFor="state-filter">Queue State ({sseStatus})</label>
-                <select
-                  id="state-filter"
-                  value={queueStateFilter}
-                  onChange={(e) => {
-                    setQueueStateFilter(e.target.value);
-                    setSelectedId(null);
-                  }}
-                >
-                  <option value="MANUAL_REVIEW">MANUAL_REVIEW</option>
-                  <option value="BIOMETRIC_APPROVED">BIOMETRIC_APPROVED</option>
-                  <option value="BIOMETRIC_REJECTED">BIOMETRIC_REJECTED</option>
-                  <option value="SUBMITTED">SUBMITTED</option>
-                  <option value="DOCUMENTS_SUBMITTED">DOCUMENTS_SUBMITTED</option>
-                  <option value="BIOMETRIC_PENDING">BIOMETRIC_PENDING</option>
+                <label>Search Customer / Verification ID</label>
+                <input
+                  value={loginQuery}
+                  onChange={(e) => setLoginQuery(e.target.value)}
+                  placeholder="BEA-..., email, lver_..."
+                />
+              </div>
+              <div className="field">
+                <label>Status</label>
+                <select value={loginStatusFilter} onChange={(e) => setLoginStatusFilter(e.target.value)}>
+                  <option value="ALL">ALL</option>
+                  <option value="APPROVED">APPROVED</option>
+                  <option value="CONSUMED">CONSUMED</option>
+                  <option value="REJECTED">REJECTED</option>
+                  <option value="RETRY">RETRY</option>
+                  <option value="ISSUED">ISSUED</option>
                 </select>
               </div>
+              <button className="btn btn-primary" type="button" onClick={() => void loadLogins()}>
+                Refresh Logins
+              </button>
+            </div>
 
-              {queue.length === 0 ? (
-                <p className="muted">No KYC sessions in {queueStateFilter}.</p>
-              ) : (
-                queue.map((item) => (
-                  <button
-                    key={item.session_id}
-                    type="button"
-                    className={`queue-item ${selectedId === item.session_id ? "selected" : ""}`}
-                    onClick={() => setSelectedId(item.session_id)}
-                  >
-                    <div>
-                      <strong>{item.session_id}</strong> <span className="badge">{item.state}</span>
-                    </div>
-                    <div className="muted">User: {item.owner_user_id}</div>
-                    <div className="muted">Updated: {new Date(item.updated_at).toLocaleString()}</div>
-                  </button>
-                ))
+            <table className="audit-table">
+              <thead>
+                <tr>
+                  <th>Verification</th>
+                  <th>Customer</th>
+                  <th>Login Status</th>
+                  <th>Account Status</th>
+                  <th>Attempts</th>
+                  <th>Issued</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logins.map((l) => (
+                  <tr key={l.login_verification_id}>
+                    <td>{l.login_verification_id}</td>
+                    <td>
+                      <div>
+                        <strong>{l.customer_number ?? l.user_id}</strong>
+                      </div>
+                      <div className="muted">{l.email ?? "-"}</div>
+                    </td>
+                    <td>
+                      <span className={badgeClass(l.status)}>{l.status}</span>
+                    </td>
+                    <td>
+                      <span className={badgeClass(l.user_status ?? undefined)}>{l.user_status ?? "-"}</span>
+                    </td>
+                    <td>{l.attempts}</td>
+                    <td>{new Date(l.issued_at).toLocaleString()}</td>
+                    <td>
+                      {l.user_status === "LOCKED_REVERIFY" && hasPerm("users:unlock") && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => void handleUnlockUser(l.user_id)}
+                        >
+                          Unlock
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {tab === "agents" && hasPerm("staff:manage") && (
+          <div className="grid-2">
+            <section className="card">
+              <h3>Create Staff Agent (ABAC)</h3>
+              <form onSubmit={handleCreateAgent}>
+                <div className="field">
+                  <label>Username</label>
+                  <input value={newAgentUsername} onChange={(e) => setNewAgentUsername(e.target.value)} required />
+                </div>
+                <div className="field">
+                  <label>Initial Password (min 8 chars)</label>
+                  <input
+                    type="password"
+                    value={newAgentPassword}
+                    onChange={(e) => setNewAgentPassword(e.target.value)}
+                    minLength={8}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label>Role</label>
+                  <select value={newAgentRole} onChange={(e) => setNewAgentRole(e.target.value as StaffRole)}>
+                    <option value="REVIEWER">REVIEWER</option>
+                    <option value="SUPERVISOR">SUPERVISOR</option>
+                    <option value="AUDITOR">AUDITOR</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Department</label>
+                  <select value={newAgentDept} onChange={(e) => setNewAgentDept(e.target.value as StaffDepartment)}>
+                    <option value="KYC_OPERATIONS">KYC_OPERATIONS</option>
+                    <option value="COMPLIANCE">COMPLIANCE</option>
+                    <option value="FRAUD_RISK">FRAUD_RISK</option>
+                    <option value="IT_ADMIN">IT_ADMIN</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Wilaya Scope &amp; Clearance (1–3)</label>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input value={newAgentWilaya} onChange={(e) => setNewAgentWilaya(e.target.value)} />
+                    <select
+                      value={newAgentClearance}
+                      onChange={(e) => setNewAgentClearance(Number(e.target.value))}
+                    >
+                      <option value={1}>L1</option>
+                      <option value={2}>L2</option>
+                      <option value={3}>L3</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="diag-label">ABAC Permissions</div>
+                <div className="perm-grid">
+                  {ALL_PERMISSIONS.map((perm) => (
+                    <label key={perm} className="perm-chip">
+                      <input
+                        type="checkbox"
+                        checked={newAgentPerms.includes(perm)}
+                        onChange={(e) =>
+                          setNewAgentPerms((prev) =>
+                            e.target.checked ? [...prev, perm] : prev.filter((p) => p !== perm),
+                          )
+                        }
+                      />
+                      <span>{perm}</span>
+                    </label>
+                  ))}
+                </div>
+                <button className="btn btn-primary" type="submit" style={{ width: "100%" }}>
+                  Provision Staff Agent
+                </button>
+              </form>
+
+              {createdAgent && (
+                <div className="diag-banner pass" style={{ marginTop: 12 }}>
+                  <div>
+                    <strong>TOTP Secret (copy once):</strong> <code>{createdAgent.totp_secret}</code>
+                  </div>
+                  <div className="muted" style={{ wordBreak: "break-all", marginTop: 4 }}>
+                    {createdAgent.otpauth_uri}
+                  </div>
+                </div>
               )}
             </section>
 
             <section className="card">
-              {!detail ? (
-                <p className="muted">Select a KYC session from the queue to inspect pipeline scores and decide.</p>
-              ) : (
-                <div>
-                  <h3>
-                    Session {detail.session_id} <span className="badge">{detail.state}</span>
-                  </h3>
-                  <p className="muted">
-                    Owner: {detail.owner_user_id} | Expires: {new Date(detail.expires_at).toLocaleString()}
-                  </p>
-
-                  {renderAiDiagnostics(detail)}
-
-                  {detail.state === "MANUAL_REVIEW" && (
-                    <div style={{ marginTop: 16 }}>
-                      <div className="field">
-                        <label htmlFor="decision-note">Review Decision Note (min 3 chars)</label>
-                        <textarea
-                          id="decision-note"
-                          rows={3}
-                          value={decisionNote}
-                          onChange={(e) => setDecisionNote(e.target.value)}
-                          placeholder="Document inspection and liveness/identity assessment..."
-                        />
-                      </div>
-                      <div className="row-actions">
-                        <button
-                          className="btn btn-approve"
-                          type="button"
-                          disabled={decisionNote.trim().length < 3}
-                          onClick={() => void handleDecision("APPROVE")}
-                        >
-                          Approve KYC
-                        </button>
-                        <button
-                          className="btn btn-reject"
-                          type="button"
-                          disabled={decisionNote.trim().length < 3}
-                          onClick={() => void handleDecision("REJECT")}
-                        >
-                          Reject KYC
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              <div className="filter-bar">
+                <div className="field">
+                  <label>Search Agents</label>
+                  <input value={agentQuery} onChange={(e) => setAgentQuery(e.target.value)} placeholder="username, dept..." />
                 </div>
-              )}
+                <div className="field">
+                  <label>Role</label>
+                  <select value={agentRoleFilter} onChange={(e) => setAgentRoleFilter(e.target.value)}>
+                    <option value="ALL">ALL</option>
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="SUPERVISOR">SUPERVISOR</option>
+                    <option value="REVIEWER">REVIEWER</option>
+                    <option value="AUDITOR">AUDITOR</option>
+                  </select>
+                </div>
+                <button className="btn btn-primary" type="button" onClick={() => void loadAgents()}>
+                  Search
+                </button>
+              </div>
+
+              <table className="audit-table">
+                <thead>
+                  <tr>
+                    <th>Agent</th>
+                    <th>ABAC Attributes</th>
+                    <th>Permissions</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {agents.map((a) => (
+                    <tr key={a.staff_id}>
+                      <td>
+                        <strong>{a.username}</strong>
+                        <div className="muted">{a.staff_id}</div>
+                      </td>
+                      <td>
+                        <div>
+                          <span className="badge badge-info">{a.role}</span> L{a.clearance_level}
+                        </div>
+                        <div className="muted">
+                          {a.department} · {a.wilaya_scope}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                          {a.permissions.map((p) => (
+                            <span key={p} className="badge">
+                              {p}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={badgeClass(a.active ? "ACTIVE" : "FAIL")}>
+                          {a.active ? "ACTIVE" : "DISABLED"}
+                        </span>
+                      </td>
+                      <td>
+                        {a.staff_id !== session.staff_id && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => void handleToggleAgentActive(a)}
+                          >
+                            {a.active ? "Disable" : "Enable"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </section>
           </div>
         )}
 
-        {tab === "audit" && (
+        {tab === "audit" && hasPerm("audit:read") && (
           <section className="card">
-            <h3>Recent Audit Events</h3>
+            <div className="filter-bar">
+              <div className="field">
+                <label>Search Audit Log</label>
+                <input
+                  value={auditQuery}
+                  onChange={(e) => setAuditQuery(e.target.value)}
+                  placeholder="event, session, actor, details..."
+                />
+              </div>
+              <div className="field">
+                <label>Event Type</label>
+                <select value={auditTypeFilter} onChange={(e) => setAuditTypeFilter(e.target.value)}>
+                  <option value="ALL">ALL</option>
+                  <option value="STAFF_LOGIN_SUCCEEDED">STAFF_LOGIN_SUCCEEDED</option>
+                  <option value="STAFF_KYC_APPROVED">STAFF_KYC_APPROVED</option>
+                  <option value="STAFF_KYC_REJECTED">STAFF_KYC_REJECTED</option>
+                  <option value="STAFF_AGENT_CREATED">STAFF_AGENT_CREATED</option>
+                  <option value="STAFF_AGENT_UPDATED">STAFF_AGENT_UPDATED</option>
+                  <option value="STAFF_ACCOUNT_UNLOCKED">STAFF_ACCOUNT_UNLOCKED</option>
+                  <option value="BIOMETRIC_VERIFICATION_RUN">BIOMETRIC_VERIFICATION_RUN</option>
+                </select>
+              </div>
+              <button className="btn btn-primary" type="button" onClick={() => void loadAudit()}>
+                Filter Audit
+              </button>
+            </div>
             <table className="audit-table">
               <thead>
                 <tr>
@@ -417,6 +1132,7 @@ export default function App() {
                   <th>Actor</th>
                   <th>Session / Resource</th>
                   <th>Transition</th>
+                  <th>Details</th>
                 </tr>
               </thead>
               <tbody>
@@ -427,32 +1143,11 @@ export default function App() {
                     <td>{ev.actor_user_id ?? "-"}</td>
                     <td>{ev.session_id ?? ev.resource_id ?? "-"}</td>
                     <td>{ev.from_state || ev.to_state ? `${ev.from_state ?? "-"} -> ${ev.to_state ?? "-"}` : "-"}</td>
+                    <td className="muted">{ev.details ? JSON.stringify(ev.details) : "-"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </section>
-        )}
-
-        {tab === "unlock" && session.role === "ADMIN" && (
-          <section className="card" style={{ maxWidth: 480 }}>
-            <h3>Unlock Locked Customer Account</h3>
-            <p className="muted">Resets failed login attempts and restores ACTIVE status for LOCKED_REVERIFY users.</p>
-            <form onSubmit={handleUnlock}>
-              <div className="field">
-                <label htmlFor="unlock-user-id">Customer User ID</label>
-                <input
-                  id="unlock-user-id"
-                  value={unlockUserId}
-                  onChange={(e) => setUnlockUserId(e.target.value)}
-                  placeholder="usr_..."
-                  required
-                />
-              </div>
-              <button className="btn btn-primary" type="submit">
-                Unlock Account
-              </button>
-            </form>
           </section>
         )}
       </main>

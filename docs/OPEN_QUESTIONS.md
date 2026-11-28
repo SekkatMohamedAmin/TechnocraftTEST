@@ -11,7 +11,7 @@ Track unresolved questions, ambiguities, and assumptions requiring team or organ
 | OQ-04 | **AI Inference Location for MVP**: Confirm that Phase 2–3 MVP runs AI inference on the FastAPI backend for reliability (while keeping `ai/` decoupled). | High (Architecture & Latency) | Tech Lead | OPEN |
 | OQ-06 | **Database Engine for Hackathon**: SQLite (zero-config, fast local/Docker setup) vs. PostgreSQL in `docker-compose.yml`? | Low-Medium (Backend Setup) | Tech Lead | OPEN |
 | OQ-07 | **Biometric Template & Session Media Protection**: Should `biometric_templates.embedding` be encrypted at rest (e.g., Fernet/AES), and what is the exact TTL (e.g., 15 min) for purging temporary KYC session media? | Medium (Security & Privacy) | Tech Lead | OPEN |
-| OQ-09 | **Wallet Currency & Merchant QR Payload Format**: Confirm currency (e.g., DZD) and exact JSON/string format encoded in the merchant QR code. | Low (Payment Flow) | Tech Lead & Flutter Dev | RESOLVED 2026-11-28 (DEC-022): DZD; `BEAQR1.<base64url JSON>.<HMAC-SHA256>` signed by the bank (API_CONTRACT §12.2) |
+| OQ-09 | **Wallet Currency & Merchant QR Payload Format**: Confirm currency (e.g., DZD) and exact JSON/string format encoded in the merchant QR code. | Low (Payment Flow) | Tech Lead & Flutter Dev | RESOLVED 2026-11-28 (DEC-025): DZD; `BEAQR1.<base64url JSON>.<HMAC-SHA256>` signed by the bank (API_CONTRACT §12.2) |
 | OQ-10 | **Guided Video Format & Frame Sampling**: Confirm mobile video encoding (e.g., MP4/H.264, max file size, target FPS) and whether `REVIEW` triggers a retry or manual review queue in the demo. | Medium (API & AI Liveness) | Tech Lead & Flutter Dev | OPEN |
 
 ## 2. Resolved Questions

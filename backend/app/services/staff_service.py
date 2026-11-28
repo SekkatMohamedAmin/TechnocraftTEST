@@ -1,10 +1,10 @@
-"""Staff authentication, KYC manual-review queue, and audit log service (DEC-020)."""
+"""Staff authentication, ABAC, KYC queue, live telemetry, and audit service (DEC-020)."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,15 +13,23 @@ from app.core.config import Settings, settings as default_settings
 from app.core.errors import BackendError, SessionNotFoundError
 from app.models.audit_event import AuditEvent
 from app.models.kyc_session import KYCSession, KYCState
-from app.models.staff_user import StaffUser
+from app.models.login_verification import LoginVerification
+from app.models.staff_user import ROLE_DEFAULT_CLEARANCE, ROLE_DEFAULT_PERMISSIONS, StaffUser
 from app.models.user import User
 from app.schemas.staff import (
+    CreateStaffAgentRequest,
+    CreateStaffAgentResponse,
+    StaffAgentItem,
     StaffAuditEventItem,
     StaffDecisionRequest,
     StaffDecisionResponse,
     StaffKYCQueueItem,
     StaffKYCSessionDetail,
+    StaffLoginTrackingItem,
+    StaffOwnerProfile,
+    StaffTelemetrySummary,
     StaffTokenResponse,
+    UpdateStaffAgentRequest,
 )
 from app.security.jwt import create_access_token
 from app.security.staff_crypto import generate_totp_secret, hash_password, verify_password, verify_totp
@@ -40,20 +48,30 @@ def seed_staff_user(
     db: Session,
     username: str,
     password: str,
-    role: Literal["ADMIN", "REVIEWER"] = "REVIEWER",
+    role: Literal["ADMIN", "SUPERVISOR", "REVIEWER", "AUDITOR"] = "REVIEWER",
     totp_secret: Optional[str] = None,
+    department: str = "KYC_OPERATIONS",
+    wilaya_scope: str = "ALL",
+    clearance_level: Optional[int] = None,
+    permissions: Optional[list[str]] = None,
 ) -> tuple[StaffUser, str]:
-    """Create a CLI-seeded staff user and return (StaffUser, base32_totp_secret)."""
+    """Create a staff user with ABAC attributes and return (StaffUser, base32_totp_secret)."""
     cleaned = username.strip().lower()
     existing = db.scalar(select(StaffUser).where(StaffUser.username == cleaned))
     if existing is not None:
         raise BackendError("STAFF_EXISTS", f"Staff username '{cleaned}' already exists.", 409)
 
     secret = totp_secret or generate_totp_secret()
+    eff_clearance = clearance_level if clearance_level is not None else ROLE_DEFAULT_CLEARANCE.get(role, 2)
+    eff_perms = permissions if permissions is not None else list(ROLE_DEFAULT_PERMISSIONS.get(role, []))
     staff = StaffUser(
         id=f"stf_{uuid.uuid4().hex[:12]}",
         username=cleaned,
         role=role,
+        department=department,
+        wilaya_scope=wilaya_scope,
+        clearance_level=eff_clearance,
+        permissions=eff_perms,
         password_hash=hash_password(password),
         totp_secret=secret,
         active=True,
@@ -89,7 +107,7 @@ def authenticate_staff(
         actor_user_id=staff.id,
         resource_type="staff_user",
         resource_id=staff.id,
-        details={"role": staff.role},
+        details={"role": staff.role, "department": staff.department, "clearance_level": staff.clearance_level},
     )
     db.commit()
     return StaffTokenResponse(
@@ -98,10 +116,14 @@ def authenticate_staff(
         staff_id=staff.id,
         username=staff.username,
         role=staff.role,
+        department=staff.department,
+        wilaya_scope=staff.wilaya_scope,
+        clearance_level=staff.clearance_level,
+        permissions=staff.effective_permissions(),
     )
 
 
-def _to_queue_item(s: KYCSession) -> StaffKYCQueueItem:
+def _to_queue_item(s: KYCSession, *, include_pipeline: bool = True) -> StaffKYCQueueItem:
     return StaffKYCQueueItem(
         session_id=s.id,
         owner_user_id=s.owner_user_id,
@@ -114,35 +136,134 @@ def _to_queue_item(s: KYCSession) -> StaffKYCQueueItem:
         reviewed_at=_ensure_utc(s.reviewed_at) if s.reviewed_at else None,
         review_decision_note=s.review_decision_note,
         verification_result=s.verification_result,
-        pipeline_result=s.pipeline_result,
+        pipeline_result=s.pipeline_result if include_pipeline else None,
     )
+
+
+def _score_of(s: KYCSession, key: str) -> float:
+    val = (s.pipeline_result or {}).get(key)
+    return float(val) if isinstance(val, (int, float)) else -1.0
 
 
 def list_kyc_queue(
     db: Session,
     state_filter: Optional[str] = KYCState.MANUAL_REVIEW.value,
+    q: Optional[str] = None,
+    document_type: Optional[str] = None,
+    reason: Optional[str] = None,
+    min_similarity: Optional[float] = None,
+    max_similarity: Optional[float] = None,
+    reviewed_by: Optional[str] = None,
+    sort_by: str = "updated_at",
+    sort_dir: str = "desc",
     limit: int = 50,
+    offset: int = 0,
+    include_pipeline: bool = True,
 ) -> list[StaffKYCQueueItem]:
     stmt = select(KYCSession)
     if state_filter and state_filter != "ALL":
         stmt = stmt.where(KYCSession.state == state_filter)
-    rows = db.scalars(stmt.order_by(KYCSession.updated_at.desc()).limit(limit)).all()
-    return [_to_queue_item(s) for s in rows]
+    if reviewed_by:
+        stmt = stmt.where(KYCSession.reviewed_by_staff_id == reviewed_by)
+
+    rows = db.scalars(stmt.order_by(KYCSession.updated_at.desc())).all()
+    users_by_id: dict[str, User] = {}
+    if q:
+        owner_ids = {s.owner_user_id for s in rows}
+        if owner_ids:
+            for u in db.scalars(select(User).where(User.id.in_(owner_ids))).all():
+                users_by_id[u.id] = u
+
+    needle = q.strip().lower() if q else ""
+    reason_needle = reason.strip().lower() if reason else ""
+    filtered: list[KYCSession] = []
+    for s in rows:
+        doc_meta = s.document_metadata or {}
+        pipe = s.pipeline_result or {}
+        ver = s.verification_result or {}
+        if document_type and document_type != "ALL":
+            if str(doc_meta.get("document_type", "")).lower() != document_type.lower():
+                continue
+        if reason_needle:
+            r_text = f"{pipe.get('reason', '')} {ver.get('reason', '')}".lower()
+            if reason_needle not in r_text:
+                continue
+        sim = pipe.get("face_similarity")
+        if min_similarity is not None and (not isinstance(sim, (int, float)) or sim < min_similarity):
+            continue
+        if max_similarity is not None and (not isinstance(sim, (int, float)) or sim > max_similarity):
+            continue
+        if needle:
+            u = users_by_id.get(s.owner_user_id)
+            mrz_fields = (doc_meta.get("mrz_data") or {}).get("fields") or {}
+            haystack = " ".join(
+                [
+                    s.id,
+                    s.owner_user_id,
+                    s.applicant_ref or "",
+                    s.state,
+                    str(pipe.get("decision", "")),
+                    str(pipe.get("reason", "")),
+                    str(ver.get("reason", "")),
+                    u.customer_number if u else "",
+                    u.email or "" if u else "",
+                    u.full_name or "" if u else "",
+                    str(mrz_fields.get("surname", "")),
+                    str(mrz_fields.get("given_names", "")),
+                    str(mrz_fields.get("document_number", "")),
+                ]
+            ).lower()
+            if needle not in haystack:
+                continue
+        filtered.append(s)
+
+    reverse = sort_dir.lower() != "asc"
+    if sort_by == "created_at":
+        filtered.sort(key=lambda s: _ensure_utc(s.created_at), reverse=reverse)
+    elif sort_by == "expires_at":
+        filtered.sort(key=lambda s: _ensure_utc(s.expires_at), reverse=reverse)
+    elif sort_by in ("face_similarity", "liveness_score", "quality_score"):
+        filtered.sort(key=lambda s: _score_of(s, sort_by), reverse=reverse)
+    else:
+        filtered.sort(key=lambda s: _ensure_utc(s.updated_at), reverse=reverse)
+
+    sliced = filtered[offset : offset + limit]
+    return [_to_queue_item(s, include_pipeline=include_pipeline) for s in sliced]
 
 
-def get_kyc_session_detail(db: Session, session_id: str) -> StaffKYCSessionDetail:
+def get_kyc_session_detail(
+    db: Session,
+    session_id: str,
+    *,
+    include_pipeline: bool = True,
+    include_documents: bool = True,
+) -> StaffKYCSessionDetail:
     s = db.get(KYCSession, session_id)
     if s is None:
         raise SessionNotFoundError(session_id)
     events = db.scalars(
         select(AuditEvent).where(AuditEvent.session_id == session_id).order_by(AuditEvent.created_at.asc())
     ).all()
-    base = _to_queue_item(s)
+    user = db.get(User, s.owner_user_id)
+    owner_profile = (
+        StaffOwnerProfile(
+            user_id=user.id,
+            customer_number=user.customer_number,
+            email=user.email,
+            full_name=user.full_name,
+            status=user.status,
+            failed_biometric_logins=user.failed_biometric_logins,
+        )
+        if user is not None
+        else None
+    )
+    base = _to_queue_item(s, include_pipeline=include_pipeline)
     return StaffKYCSessionDetail(
         **base.model_dump(),
-        document_metadata=s.document_metadata,
-        capture_metadata=s.capture_metadata,
+        document_metadata=s.document_metadata if include_documents else None,
+        capture_metadata=s.capture_metadata if include_documents else None,
         dossier_id=s.dossier_id,
+        owner_profile=owner_profile,
         audit_events=[
             StaffAuditEventItem(
                 id=e.id,
@@ -174,7 +295,7 @@ def decide_kyc_session(
         raise SessionNotFoundError(session_id)
 
     allowed_states = {KYCState.MANUAL_REVIEW.value}
-    if staff_role == "ADMIN":
+    if staff_role in ("ADMIN", "SUPERVISOR"):
         allowed_states.add(KYCState.BIOMETRIC_REJECTED.value)
 
     if s.state not in allowed_states:
@@ -226,8 +347,40 @@ def decide_kyc_session(
     )
 
 
-def list_audit_events(db: Session, limit: int = 100) -> list[StaffAuditEventItem]:
-    rows = db.scalars(select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit)).all()
+def list_audit_events(
+    db: Session,
+    q: Optional[str] = None,
+    event_type: Optional[str] = None,
+    session_id: Optional[str] = None,
+    sort_dir: str = "desc",
+    limit: int = 100,
+    offset: int = 0,
+) -> list[StaffAuditEventItem]:
+    stmt = select(AuditEvent)
+    if event_type and event_type != "ALL":
+        stmt = stmt.where(AuditEvent.event_type == event_type)
+    if session_id:
+        stmt = stmt.where(AuditEvent.session_id == session_id)
+    order_col = AuditEvent.created_at.asc() if sort_dir.lower() == "asc" else AuditEvent.created_at.desc()
+    rows = db.scalars(stmt.order_by(order_col)).all()
+    if q:
+        needle = q.strip().lower()
+        rows = [
+            e
+            for e in rows
+            if needle
+            in " ".join(
+                [
+                    e.id,
+                    e.event_type,
+                    e.session_id or "",
+                    e.actor_user_id or "",
+                    e.resource_id or "",
+                    str(e.details or ""),
+                ]
+            ).lower()
+        ]
+    rows = rows[offset : offset + limit]
     return [
         StaffAuditEventItem(
             id=e.id,
@@ -262,3 +415,207 @@ def unlock_customer_account(db: Session, user_id: str, staff_id: str) -> dict[st
     )
     db.commit()
     return {"user_id": user.id, "status": user.status}
+
+
+def _to_agent_item(s: StaffUser) -> StaffAgentItem:
+    return StaffAgentItem(
+        staff_id=s.id,
+        username=s.username,
+        role=s.role,
+        department=s.department,
+        wilaya_scope=s.wilaya_scope,
+        clearance_level=s.clearance_level,
+        permissions=s.effective_permissions(),
+        active=s.active,
+        created_at=_ensure_utc(s.created_at),
+        updated_at=_ensure_utc(s.updated_at),
+    )
+
+
+def list_staff_agents(
+    db: Session,
+    q: Optional[str] = None,
+    role: Optional[str] = None,
+    department: Optional[str] = None,
+    active: Optional[bool] = None,
+) -> list[StaffAgentItem]:
+    stmt = select(StaffUser)
+    if role and role != "ALL":
+        stmt = stmt.where(StaffUser.role == role)
+    if department and department != "ALL":
+        stmt = stmt.where(StaffUser.department == department)
+    if active is not None:
+        stmt = stmt.where(StaffUser.active == active)
+    rows = db.scalars(stmt.order_by(StaffUser.created_at.desc())).all()
+    if q:
+        needle = q.strip().lower()
+        rows = [
+            s
+            for s in rows
+            if needle in f"{s.id} {s.username} {s.role} {s.department} {s.wilaya_scope}".lower()
+        ]
+    return [_to_agent_item(s) for s in rows]
+
+
+def create_staff_agent(
+    db: Session,
+    actor_staff_id: str,
+    payload: CreateStaffAgentRequest,
+) -> CreateStaffAgentResponse:
+    staff, secret = seed_staff_user(
+        db,
+        username=payload.username,
+        password=payload.password,
+        role=payload.role,
+        department=payload.department,
+        wilaya_scope=payload.wilaya_scope,
+        clearance_level=payload.clearance_level,
+        permissions=payload.permissions,
+    )
+    record_audit_event(
+        db,
+        session_id=None,
+        event_type="STAFF_AGENT_CREATED",
+        actor_user_id=actor_staff_id,
+        resource_type="staff_user",
+        resource_id=staff.id,
+        details={
+            "username": staff.username,
+            "role": staff.role,
+            "department": staff.department,
+            "clearance_level": staff.clearance_level,
+        },
+    )
+    db.commit()
+    item = _to_agent_item(staff)
+    return CreateStaffAgentResponse(
+        **item.model_dump(),
+        totp_secret=secret,
+        otpauth_uri=f"otpauth://totp/BEA-Staff:{staff.username}?secret={secret}&issuer=BEA-Staff",
+    )
+
+
+def update_staff_agent(
+    db: Session,
+    actor_staff_id: str,
+    target_staff_id: str,
+    payload: UpdateStaffAgentRequest,
+) -> StaffAgentItem:
+    staff = db.get(StaffUser, target_staff_id)
+    if staff is None:
+        raise BackendError("STAFF_NOT_FOUND", "Staff agent not found.", 404)
+    if payload.active is False and staff.id == actor_staff_id:
+        raise BackendError("SELF_DEACTIVATION_FORBIDDEN", "You cannot deactivate your own admin account.", 409)
+
+    if payload.role is not None:
+        staff.role = payload.role
+        if payload.permissions is None:
+            staff.permissions = list(ROLE_DEFAULT_PERMISSIONS.get(payload.role, []))
+        if payload.clearance_level is None:
+            staff.clearance_level = ROLE_DEFAULT_CLEARANCE.get(payload.role, staff.clearance_level)
+    if payload.department is not None:
+        staff.department = payload.department
+    if payload.wilaya_scope is not None:
+        staff.wilaya_scope = payload.wilaya_scope
+    if payload.clearance_level is not None:
+        staff.clearance_level = payload.clearance_level
+    if payload.permissions is not None:
+        staff.permissions = list(payload.permissions)
+    if payload.active is not None:
+        staff.active = payload.active
+    staff.updated_at = _utcnow()
+
+    record_audit_event(
+        db,
+        session_id=None,
+        event_type="STAFF_AGENT_UPDATED",
+        actor_user_id=actor_staff_id,
+        resource_type="staff_user",
+        resource_id=staff.id,
+        details={
+            "role": staff.role,
+            "department": staff.department,
+            "clearance_level": staff.clearance_level,
+            "active": staff.active,
+        },
+    )
+    db.commit()
+    db.refresh(staff)
+    return _to_agent_item(staff)
+
+
+def list_login_verifications(
+    db: Session,
+    q: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    sort_dir: str = "desc",
+    limit: int = 50,
+    offset: int = 0,
+) -> list[StaffLoginTrackingItem]:
+    stmt = select(LoginVerification)
+    if status_filter and status_filter != "ALL":
+        stmt = stmt.where(LoginVerification.status == status_filter)
+    order_col = LoginVerification.issued_at.asc() if sort_dir.lower() == "asc" else LoginVerification.issued_at.desc()
+    rows = db.scalars(stmt.order_by(order_col)).all()
+    user_ids = {lv.user_id for lv in rows}
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+
+    out: list[StaffLoginTrackingItem] = []
+    needle = q.strip().lower() if q else ""
+    for lv in rows:
+        u = users.get(lv.user_id)
+        if needle:
+            haystack = " ".join(
+                [
+                    lv.id,
+                    lv.user_id,
+                    lv.status,
+                    u.customer_number if u else "",
+                    u.email or "" if u else "",
+                    u.full_name or "" if u else "",
+                ]
+            ).lower()
+            if needle not in haystack:
+                continue
+        out.append(
+            StaffLoginTrackingItem(
+                login_verification_id=lv.id,
+                user_id=lv.user_id,
+                customer_number=u.customer_number if u else None,
+                email=u.email if u else None,
+                full_name=u.full_name if u else None,
+                user_status=u.status if u else None,
+                status=lv.status,
+                attempts=lv.attempts,
+                issued_at=_ensure_utc(lv.issued_at),
+                expires_at=_ensure_utc(lv.expires_at),
+                verified_at=_ensure_utc(lv.verified_at) if lv.verified_at else None,
+                result=lv.result,
+            )
+        )
+    return out[offset : offset + limit]
+
+
+def get_telemetry_summary(db: Session) -> StaffTelemetrySummary:
+    sessions = db.scalars(select(KYCSession)).all()
+    cutoff = _utcnow() - timedelta(hours=24)
+    logins = db.scalars(select(LoginVerification).where(LoginVerification.issued_at >= cutoff)).all()
+    locked_users = db.scalars(select(User).where(User.status == "LOCKED_REVERIFY")).all()
+
+    return StaffTelemetrySummary(
+        total_sessions=len(sessions),
+        manual_review_count=sum(1 for s in sessions if s.state == KYCState.MANUAL_REVIEW.value),
+        approved_count=sum(1 for s in sessions if s.state == KYCState.BIOMETRIC_APPROVED.value),
+        rejected_count=sum(1 for s in sessions if s.state == KYCState.BIOMETRIC_REJECTED.value),
+        in_progress_count=sum(
+            1
+            for s in sessions
+            if s.state
+            in (KYCState.CREATED.value, KYCState.DOCUMENTS_SUBMITTED.value, KYCState.BIOMETRIC_PENDING.value, KYCState.VERIFYING.value)
+        ),
+        submitted_count=sum(1 for s in sessions if s.state == KYCState.SUBMITTED.value),
+        total_logins_24h=len(logins),
+        approved_logins_24h=sum(1 for l in logins if l.status in ("APPROVED", "CONSUMED")),
+        rejected_logins_24h=sum(1 for l in logins if l.status == "REJECTED"),
+        locked_users_count=len(locked_users),
+    )

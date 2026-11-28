@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     allow_kyc_session_payments: bool = False
     cors_allow_origins: list[str] = []
 
-    # Transaction security pipeline (DEC-022): QR payments and user-to-user transfers.
+    # Transaction security pipeline (DEC-025): QR payments and user-to-user transfers.
     # HMAC key for bank-signed QR payloads. Required outside development/demo; in development a
     # random key is persisted in `biometric_storage_dir/.dev_qr_signing_key` so printed QRs survive restarts.
     qr_signing_key: str = ""

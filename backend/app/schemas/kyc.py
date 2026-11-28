@@ -151,3 +151,4 @@ class LiveGuidanceResponse(BaseModel):
     step_satisfied: bool
     hint: str
     message: str
+    pose_progress: float = 0.0

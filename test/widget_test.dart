@@ -279,7 +279,9 @@ void main() {
     },
   );
 
-  testWidgets('welcome opens the account-opening flow', (tester) async {
+  testWidgets('welcome opens document capture first and info phone layout fits', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -290,12 +292,17 @@ void main() {
     expect(find.text('Une expérience bancaire complète'), findsOneWidget);
     await tester.tap(find.text('Passer'));
     await tester.pumpAndSettle();
-    expect(find.text('Faisons connaissance'), findsOneWidget);
+    expect(find.text('Scannez le recto de votre pièce'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: AccountOpening(initialStep: 1)));
+    await tester.pumpAndSettle();
+    expect(find.text('Vos informations'), findsOneWidget);
     final phone = find.widgetWithText(TextFormField, '+213');
     final number = find.descendant(
       of: phone,
       matching: find.byType(EditableText),
     );
+    await tester.ensureVisible(phone);
     await tester.tap(number);
     await tester.pump();
     expect(tester.widget<EditableText>(number).focusNode.hasFocus, isTrue);

@@ -26,6 +26,7 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("POST", "/api/v1/auth/onboarding-session"),
         ("POST", "/api/v1/auth/login/challenge"),
         ("PUT", "/api/v1/auth/login/{login_verification_id}/video"),
+        ("POST", "/api/v1/auth/login/{login_verification_id}/guide"),
         ("POST", "/api/v1/auth/login/verify"),
         ("GET", "/api/v1/auth/me"),
         ("POST", "/api/v1/kyc/sessions"),
@@ -52,6 +53,7 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("POST", "/api/v1/payments/authorize"),
         ("POST", "/api/v1/payments/verifications"),
         ("PUT", "/api/v1/payments/verifications/{verification_id}/video"),
+        ("POST", "/api/v1/payments/verifications/{verification_id}/guide"),
         ("GET", "/api/v1/biometric/enrollment"),
         ("POST", "/api/v1/staff/login"),
         ("GET", "/api/v1/staff/me"),
@@ -61,6 +63,12 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("POST", "/api/v1/staff/kyc/sessions/{session_id}/decision"),
         ("GET", "/api/v1/staff/audit/events"),
         ("POST", "/api/v1/staff/users/{user_id}/unlock"),
+        ("GET", "/api/v1/staff/agents"),
+        ("POST", "/api/v1/staff/agents"),
+        ("PATCH", "/api/v1/staff/agents/{staff_id}"),
+        ("GET", "/api/v1/staff/logins"),
+        ("GET", "/api/v1/staff/telemetry/summary"),
+        ("GET", "/api/v1/staff/telemetry/stream"),
     }
     assert actual_routes == expected_routes
 
@@ -97,6 +105,14 @@ def test_strict_request_and_response_schemas_match_contract() -> None:
         "StaffDecisionRequest": (
             {"decision", "note"},
             {"decision", "note"},
+        ),
+        "CreateStaffAgentRequest": (
+            {"username", "password", "role", "department", "wilaya_scope", "clearance_level", "permissions"},
+            {"username", "password"},
+        ),
+        "UpdateStaffAgentRequest": (
+            {"role", "department", "wilaya_scope", "clearance_level", "permissions", "active"},
+            set(),
         ),
     }
 

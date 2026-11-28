@@ -183,23 +183,36 @@ def _parse_td3(lines: list[str]) -> Optional[MRZFields]:
     )
 
 
+def _normalize_mrz_candidate(line: str, target_len: int) -> Optional[str]:
+    if abs(len(line) - target_len) > 3:
+        return None
+    if len(line) < target_len:
+        return line.ljust(target_len, "<")
+    if len(line) > target_len:
+        # Trim excess trailing filler/noise if present
+        return line[:target_len]
+    return line
+
+
 def parse_mrz_lines(raw_text: str | list[str]) -> Optional[MRZFields]:
     """Parse candidate OCR text or lines into TD1 or TD3 MRZ fields."""
     candidates = raw_text.splitlines() if isinstance(raw_text, str) else list(raw_text)
     cleaned = [_clean_line(line) for line in candidates]
-    cleaned = [line for line in cleaned if len(line) >= 28 and _MRZ_LINE_RE.match(line)]
+    cleaned = [line for line in cleaned if len(line) >= 26 and _MRZ_LINE_RE.match(line)]
 
     for i in range(max(0, len(cleaned) - 2)):
         window = cleaned[i : i + 3]
-        if all(len(line) == 30 for line in window):
-            parsed = _parse_td1(window)
+        norm_td1 = [_normalize_mrz_candidate(line, 30) for line in window]
+        if all(x is not None for x in norm_td1) and any("<" in line for line in window):
+            parsed = _parse_td1([x for x in norm_td1 if x is not None])
             if parsed is not None:
                 return parsed
 
     for i in range(max(0, len(cleaned) - 1)):
         window = cleaned[i : i + 2]
-        if all(len(line) == 44 for line in window):
-            parsed = _parse_td3(window)
+        norm_td3 = [_normalize_mrz_candidate(line, 44) for line in window]
+        if all(x is not None for x in norm_td3) and any("<" in line for line in window):
+            parsed = _parse_td3([x for x in norm_td3 if x is not None])
             if parsed is not None:
                 return parsed
 

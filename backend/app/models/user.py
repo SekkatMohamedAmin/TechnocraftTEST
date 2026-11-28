@@ -24,7 +24,7 @@ class User(Base):
     customer_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
     email: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True, index=True)
     full_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    # E.164 (+213XXXXXXXXX), unique; used to address transfers (DEC-022).
+    # E.164 (+213XXXXXXXXX), unique; used to address transfers (DEC-025).
     phone_number: Mapped[Optional[str]] = mapped_column(String(16), unique=True, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ACTIVE")
     failed_biometric_logins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

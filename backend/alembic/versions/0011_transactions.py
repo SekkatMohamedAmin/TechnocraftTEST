@@ -1,7 +1,7 @@
-"""Transaction security pipeline: phone numbers, merchants, intents, transactions, ledger (DEC-022).
+"""Transaction security pipeline: phone numbers, merchants, intents, transactions, ledger (DEC-025).
 
-Revision ID: 0010_transactions
-Revises: 0009_staff_users
+Revision ID: 0011_transactions
+Revises: 0010_staff_abac
 Create Date: 2026-11-28
 """
 
@@ -10,8 +10,8 @@ from __future__ import annotations
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0010_transactions"
-down_revision = "0009_staff_users"
+revision = "0011_transactions"
+down_revision = "0010_staff_abac"
 branch_labels = None
 depends_on = None
 

@@ -507,7 +507,7 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
   ```powershell
   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
   ```
-- **Base URL by client environment** (make configurable via `--dart-define=API_BASE_URL=...`; never hardcode an IP):
+- **Base URL by client environment** (configurable via `--dart-define=API_BASE_URL=...`; Flutter currently defaults to the connected BEA server at `http://10.80.32.133:8000`):
   - **Android Emulator**: `http://10.0.2.2:8000`
   - **iOS Simulator / Localhost Desktop**: `http://127.0.0.1:8000`
   - **Physical Device or Another Laptop on LAN**: `http://<HOST_LAN_IP>:8000` (ensure Windows Firewall allows inbound TCP `8000` on private network).
@@ -515,8 +515,10 @@ Defined in `backend/app/models/kyc_session.py` and enforced in `backend/app/serv
 ---
 
 ## 7. Planned / Not Yet Implemented Endpoints & Phase 2 Auth Endpoints
-The following endpoints from the initial project plan are **NOT implemented** and must not be called by Flutter:
-- `GET /api/v1/audit/events` (audit log viewer)
+The following endpoints from the initial project plan remain **NOT implemented** on the customer API and must not be called by Flutter:
+- `POST /api/v1/auth/login-pin`
+- `POST /api/v1/biometric/verify` (replaced by the payment step-up flow in Section 8)
+- `GET /api/v1/audit/events` (customer-facing audit log viewer; staff audit logs are served via `/api/v1/staff/audit/events` per Section 9)
 
 ### Phase 2 Accounts & Biometric Login Endpoints (DEC-020 — Implemented)
 - `POST /api/v1/auth/onboarding-session` — issues an anonymous onboarding JWT (`token_use="onboarding"`), scoped strictly to `/api/v1/kyc/sessions*` (rejected `403` on `/wallet`, `/payments/*`, `/biometric/*`, `/auth/me`). On `POST /api/v1/kyc/sessions/{session_id}/submit`, creates the `User` account, `BEA-XXXXXXXX` `customer_number`, and `10000.00 DZD` wallet, and returns `user_id`, `customer_number`, and `access_token`.
@@ -619,20 +621,25 @@ Staff accounts (`ADMIN` or `REVIEWER`) are CLI-seeded (`python -m app.cli.seed_s
 - `GET /api/v1/staff/kyc/queue/stream?state=MANUAL_REVIEW&once=false` → Server-Sent Events (`text/event-stream`, `event: queue_update`) pushing queue updates.
 - `GET /api/v1/staff/kyc/sessions/{session_id}` → `StaffKYCSessionDetail` (queue fields plus `document_metadata`, `capture_metadata`, `dossier_id`, `audit_events`).
 - `POST /api/v1/staff/kyc/sessions/{session_id}/decision` (`StaffDecisionRequest`: `decision` in `APPROVE | REJECT`, `note`) → `StaffDecisionResponse`. Transitions `MANUAL_REVIEW` to `BIOMETRIC_APPROVED` or `BIOMETRIC_REJECTED` and records a `STAFF_KYC_APPROVED` / `STAFF_KYC_REJECTED` audit event.
-- `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]`.
-- `POST /api/v1/staff/users/{user_id}/unlock` (`ADMIN` role only) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.
+- `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]` (supports `q`, `event_type`, `session_id`, `sort_dir`, `offset`).
+- `POST /api/v1/staff/users/{user_id}/unlock` (`users:unlock` + clearance ≥ 3) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.
+- `GET /api/v1/staff/agents`, `POST /api/v1/staff/agents` (`CreateStaffAgentRequest`), `PATCH /api/v1/staff/agents/{staff_id}` (`UpdateStaffAgentRequest`) — ABAC staff agent provisioning & management (`staff:manage`).
+- `GET /api/v1/staff/logins` — searchable/filterable biometric login tracking (`logins:read`).
+- `GET /api/v1/staff/telemetry/summary` & `GET /api/v1/staff/telemetry/stream` (SSE `telemetry_update`) — real-time onboarding + login tracking (`kyc:read`).
 
 ---
 
 ## 11. Real-Time Active-Challenge Guidance (UX Coaching Only)
 
-- `POST /api/v1/kyc/sessions/{session_id}/liveness/guide?target_step=<CENTER|LEFT|RIGHT>` — accepts a raw `image/jpeg` or `image/png` preview frame (max 2 MB) and returns `LiveGuidanceResponse` (`face_detected`, `face_count`, `quality_status`, `yaw_ratio`, `detected_pose`, `target_step`, `step_satisfied`, `hint`, `message`).
-- `WS /api/v1/kyc/sessions/{session_id}/liveness/guide?token=<jwt>` — WebSocket streaming equivalent accepting raw JPEG bytes or JSON `{"target_step": "...", "image_base64": "..."}` and emitting `LiveGuidanceResponse` JSON frames.
-- **Security rule (`REQ-SEC-01`)**: This endpoint provides **UX coaching only** (e.g., *"Approchez-vous"*, *"Tournez encore un peu la tête"*, *"Parfait ! Maintenez cette position…"*). It never returns `verified: true` or replaces `PUT .../liveness/video` + `POST .../biometric/verify`.
+- `POST /api/v1/kyc/sessions/{session_id}/liveness/guide?target_step=<CENTER|LEFT|RIGHT>` — accepts a raw `image/jpeg` or `image/png` preview frame (max 2 MB) and returns `LiveGuidanceResponse` (`face_detected`, `face_count`, `quality_status`, `yaw_ratio`, `detected_pose`, `target_step`, `step_satisfied`, `hint`, `message`, `pose_progress`).
+- `WS /api/v1/kyc/sessions/{session_id}/liveness/guide?token=<jwt>` — WebSocket streaming equivalent accepting binary `STEP:<LEFT|RIGHT|CENTER>\n<bytes>`, plain binary image frames, or JSON `{"target_step": "...", "image_base64": "..."}` and emitting `LiveGuidanceResponse` JSON frames.
+- `POST /api/v1/auth/login/{login_verification_id}/guide?target_step=<CENTER|LEFT|RIGHT>` & `WS /api/v1/auth/login/{login_verification_id}/guide` — real-time coaching for active biometric login challenges (authenticated by an active `ISSUED` non-expired `login_verification_id`; never issues tokens).
+- `POST /api/v1/payments/verifications/{verification_id}/guide?target_step=<CENTER|LEFT|RIGHT>` & `WS /api/v1/payments/verifications/{verification_id}/guide?token=<jwt>` — real-time coaching for payment step-up challenges (owner JWT + active `ISSUED` non-expired `pver_...` verification required).
+- **Security rule (`REQ-SEC-01`)**: These endpoints provide **UX coaching only** (e.g., *"Approchez-vous"*, *"Tournez encore un peu la tête"*, *"Parfait ! Maintenez cette position…"*). They never return `verified: true` or replace final video verification (`PUT .../video`).
 
 ---
 
-## 12. Transaction Security Pipeline — QR Payments, Transfers, Wallet (DEC-022)
+## 12. Transaction Security Pipeline — QR Payments, Transfers, Wallet (DEC-025)
 
 All routes need `Authorization: Bearer <access token>` of an **ACTIVE customer** (onboarding tokens get `403`).
 Amounts are decimal strings with 2 decimals, currency `DZD`. Every money movement goes through the same server-side pipeline:
