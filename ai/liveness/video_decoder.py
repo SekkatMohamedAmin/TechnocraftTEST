@@ -28,6 +28,15 @@ class VideoSamplingConfig:
     min_width: int = 160
     min_height: int = 160
     max_failed_frame_ratio: float = 0.25
+    # Mobile encoders emit a few repeated/zero timestamps (edit lists, B-frames, VFR, EOF). The
+    # duration is measured between decoder timestamps only, and only if at least this share of
+    # the sampled frames carry a usable (strictly increasing) decoder timestamp (KI-11).
+    min_decoder_timestamp_ratio: float = 0.8
+    # Resource caps (KI-14 / KI-18): reject oversized frames before decoding, and stop runaway
+    # streams whose container metadata lies about their length.
+    max_frame_pixels: int = 3840 * 2160
+    max_grabbed_frames: int = 7200
+    max_decode_seconds: float = 20.0
 
 
 @dataclass(frozen=True)
@@ -68,6 +77,8 @@ class VideoStreamSummary:
     reliable_duration_seconds: Optional[float] = None
     estimated_duration_seconds: Optional[float] = None
     error: Optional[str] = None
+    decoder_timestamp_count: int = 0
+    estimated_timestamp_count: int = 0
 
 
 def validate_video_file(
@@ -101,6 +112,13 @@ def validate_video_file(
 
         if not math.isfinite(fps) or fps <= 0.0:
             return None, "PROCESSING_ERROR", "CORRUPTED_VIDEO: Invalid or missing video FPS"
+
+        if width * height > config.max_frame_pixels:
+            return (
+                None,
+                "PROCESSING_ERROR",
+                f"VIDEO_TOO_LARGE: Frame dimensions {width}x{height} exceed {config.max_frame_pixels} pixels",
+            )
 
         if width < config.min_width or height < config.min_height:
             return (
@@ -155,6 +173,8 @@ def iter_sampled_video_frames(
         raise ValueError("sample_interval_seconds must be positive")
     if config.max_sampled_frames <= 0:
         raise ValueError("max_sampled_frames must be positive")
+    if not (0.0 < config.min_decoder_timestamp_ratio <= 1.0):
+        raise ValueError("min_decoder_timestamp_ratio must be in (0, 1]")
 
     t_start = time.perf_counter()
     metadata, err_status, err_reason = validate_video_file(video_path, config=config)
@@ -184,6 +204,7 @@ def iter_sampled_video_frames(
     last_ts_ms: float = -1.0
     first_decoder_ts_ms: Optional[float] = None
     last_decoder_ts_ms: Optional[float] = None
+    last_decoder_idx = -1
     decoder_timestamp_count = 0
     estimated_timestamp_count = 0
     last_seen_frame_idx = -1
@@ -209,9 +230,18 @@ def iter_sampled_video_frames(
 
         frame_idx = 0
         while sampled_frames < config.max_sampled_frames:
+            if frame_idx >= config.max_grabbed_frames:
+                abort_status = "PROCESSING_ERROR"
+                abort_reason = f"DECODE_BUDGET_EXCEEDED: more than {config.max_grabbed_frames} frames grabbed"
+                break
             t_grab = time.perf_counter()
             grabbed = cap.grab()
-            decode_ms_acc += (time.perf_counter() - t_grab) * 1000.0
+            t_after_grab = time.perf_counter()
+            decode_ms_acc += (t_after_grab - t_grab) * 1000.0
+            if (t_after_grab - t_start) > config.max_decode_seconds:
+                abort_status = "PROCESSING_ERROR"
+                abort_reason = f"DECODE_BUDGET_EXCEEDED: decoding exceeded {config.max_decode_seconds:.1f}s"
+                break
 
             if not grabbed:
                 if frame_idx == 0:
@@ -233,19 +263,41 @@ def iter_sampled_video_frames(
                     decoded_frames += 1
                     sampled_frames += 1
                     raw_pos = float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
-                    fallback_ts = (frame_idx / metadata.fps) * 1000.0
-                    if math.isfinite(raw_pos) and (raw_pos > last_ts_ms) and (raw_pos > 0.0 or frame_idx == 0):
-                        ts_ms = raw_pos
+                    # A decoder timestamp is usable when it advances the *decoder* clock. Comparing
+                    # against estimated timestamps (as before) let one estimate run ahead of a
+                    # restarted phone clock and turned every later frame into an estimate (KI-11).
+                    decoder_ok = math.isfinite(raw_pos) and raw_pos >= 0.0 and (
+                        (last_decoder_ts_ms is None and (raw_pos > 0.0 or frame_idx == 0))
+                        or (last_decoder_ts_ms is not None and raw_pos > last_decoder_ts_ms)
+                    )
+                    if decoder_ok:
                         ts_source: Literal["decoder", "estimated"] = "decoder"
                         decoder_timestamp_count += 1
                         if first_decoder_ts_ms is None:
                             first_decoder_ts_ms = raw_pos
                         last_decoder_ts_ms = raw_pos
+                        last_decoder_idx = frame_idx
+                        candidate_ts = raw_pos
                     else:
-                        ts_ms = max(fallback_ts, last_ts_ms + (1000.0 / metadata.fps) if last_ts_ms >= 0.0 else 0.0)
                         ts_source = "estimated"
                         estimated_timestamp_count += 1
+                        if last_decoder_ts_ms is not None:
+                            candidate_ts = last_decoder_ts_ms + (frame_idx - last_decoder_idx) * 1000.0 / metadata.fps
+                        else:
+                            candidate_ts = (frame_idx / metadata.fps) * 1000.0
+                    # Yielded timestamps stay strictly increasing for downstream temporal checks.
+                    ts_ms = max(candidate_ts, last_ts_ms + 0.001) if last_ts_ms >= 0.0 else candidate_ts
                     last_ts_ms = ts_ms
+                    if (
+                        first_decoder_ts_ms is not None
+                        and last_decoder_ts_ms is not None
+                        and (last_decoder_ts_ms - first_decoder_ts_ms) / 1000.0 > config.max_duration_seconds
+                    ):
+                        abort_status = "INSUFFICIENT_EVIDENCE"
+                        abort_reason = (
+                            f"VIDEO_TOO_LONG: Decoder timestamps exceed maximum {config.max_duration_seconds:.2f}s"
+                        )
+                        break
                     sample_ms_acc += (time.perf_counter() - t_after_ret) * 1000.0
                     yield SampledVideoFrame(
                         frame_index=frame_idx,
@@ -265,12 +317,15 @@ def iter_sampled_video_frames(
                 ),
                 4,
             )
+        stamped = decoder_timestamp_count + estimated_timestamp_count
         if (
-            estimated_timestamp_count == 0
-            and decoder_timestamp_count >= 2
+            decoder_timestamp_count >= 2
+            and stamped > 0
+            and (decoder_timestamp_count / float(stamped)) >= config.min_decoder_timestamp_ratio
             and first_decoder_ts_ms is not None
             and last_decoder_ts_ms is not None
         ):
+            # Measured between decoder timestamps only: estimates can never lengthen the duration.
             reliable_duration_s = round((last_decoder_ts_ms - first_decoder_ts_ms) / 1000.0, 4)
 
         if abort_status is None:
@@ -312,4 +367,6 @@ def iter_sampled_video_frames(
             reliable_duration_seconds=reliable_duration_s,
             estimated_duration_seconds=estimated_duration_s,
             error=abort_reason,
+            decoder_timestamp_count=decoder_timestamp_count,
+            estimated_timestamp_count=estimated_timestamp_count,
         )

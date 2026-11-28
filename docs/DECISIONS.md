@@ -211,3 +211,19 @@
 ### Mobile card requests · 2026-11-27
 
 The mobile app saves the selected Mastercard on the device for a branch visit. Card controls apply to the demo card. Both use the existing secure storage, scoped by app mode and development identity. Visibility choices last only for the current visit and reset when the app loses focus. BEA lists six card products and requires branch subscription. [BEA Mastercard](https://bea.dz/mastercard)
+
+## DEC-021 — Decoder Timestamp Tolerance for Mobile Recordings (2026-11-28)
+
+**Context**: Real-phone challenge videos were all rejected with `UNRELIABLE_DURATION_TIMESTAMPS` (KI-11). The rule
+"any estimated timestamp makes the duration unreliable" combined with comparing decoder timestamps against estimates
+rejected every phone MP4 that starts with repeated 0 ms timestamps.
+
+**Decision**: A decoder timestamp is usable when it strictly advances the decoder clock. The reliable duration is the span
+between the first and last usable decoder timestamps, accepted only when at least 80 % of the sampled frames carry one.
+Estimated timestamps are used for ordering only and never lengthen the measured duration. Decoding is bounded by pixel,
+grab-count and wall-clock caps.
+
+**Why not weaker**: Constant-zero and mostly-duplicate timestamp streams still fail closed; the measured duration can only
+be shorter than the real one, so the minimum-duration check is not weakened.
+
+**Status**: Implemented and unit-tested with simulated phone timestamp patterns; real-device confirmation pending.

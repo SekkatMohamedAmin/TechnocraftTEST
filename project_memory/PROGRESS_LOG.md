@@ -1,5 +1,21 @@
 # Progress Log
 
+## 2026-11-28 — AI Layer: Mobile MP4 Timestamp Fix (KI-11) and Decoder Caps (KI-18)
+- Base switched to the teammate's `origin/main` (347cbb2) on branch `feature/ai-production-readiness`; the previous local
+  phase 2/3 work is kept unpushed on `backup/rami-local-phase2-3`.
+- Root cause of 6/6 real-phone `UNRELIABLE_DURATION_TIMESTAMPS` rejections: `iter_sampled_video_frames()` compared each
+  decoder timestamp with the last *yielded* timestamp, which included estimates. Phone MP4s start with repeated 0 ms
+  timestamps (edit lists / B-frames) and then restart the clock; the estimate ran ahead and no later decoder timestamp
+  could catch up, and any single estimate failed the whole clip.
+- Fix (`ai/liveness/video_decoder.py`): usable = strictly advances the decoder clock; estimates are anchored on the last
+  decoder timestamp; yielded timestamps stay strictly increasing; duration is the span between decoder timestamps and
+  needs >= 80 % decoder coverage (`min_decoder_timestamp_ratio`). Estimates can never lengthen the duration.
+- Caps: `max_frame_pixels` (3840x2160, `VIDEO_TOO_LARGE`), `max_grabbed_frames` (7 200) and `max_decode_seconds` (20 s)
+  (`DECODE_BUDGET_EXCEEDED`), decoder span > `max_duration_seconds` (`VIDEO_TOO_LONG`). The stream summary now reports
+  `decoder_timestamp_count` / `estimated_timestamp_count`.
+- Tests: new `ai/tests/test_video_timestamps_mobile.py` (9 tests; 7 failed before the fix). AI suite 142 passed, backend 95 passed.
+- Not verified with real phone recordings yet.
+
 ## 2026-11-28 — Real-Time AI Active-Challenge Guidance (REST + WebSocket + Flutter)
 - Added `ai/liveness/live_guidance.py` (`evaluate_live_guidance_frame`) reusing `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio`, and `classify_pose` to emit UX coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LEFT`/`TURN_RIGHT`/`FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`).
 - Added `LiveGuidanceResponse` (`schemas/kyc.py`), `RealAIVerificationAdapter.guide_liveness_frame()` (`verification_adapter.py`), and `POST` + `WS /api/v1/kyc/sessions/{session_id}/liveness/guide` (`api/v1/kyc.py`).
