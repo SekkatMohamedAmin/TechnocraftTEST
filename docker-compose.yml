@@ -1,0 +1,44 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      BEA_APP_ENV: ${BEA_APP_ENV:-development}
+      BEA_DEV_AUTH_ENABLED: ${BEA_DEV_AUTH_ENABLED:-true}
+      BEA_JWT_SECRET_KEY: ${BEA_JWT_SECRET_KEY:-local-dev-jwt-secret-key-at-least-32-bytes!}
+      BEA_LIVENESS_POLICY: ${BEA_LIVENESS_POLICY:-active_challenge}
+      BEA_ROUTE_REJECTIONS_TO_MANUAL_REVIEW: ${BEA_ROUTE_REJECTIONS_TO_MANUAL_REVIEW:-true}
+      BEA_BIOMETRIC_FIXTURES_ENABLED: ${BEA_BIOMETRIC_FIXTURES_ENABLED:-true}
+      BEA_DATABASE_URL: sqlite:////app/data/bea_kyc.db
+      BEA_BIOMETRIC_STORAGE_DIR: /app/data/private_biometric_tmp
+      BEA_CORS_ALLOW_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000","http://localhost:3001","http://127.0.0.1:3001"]'
+    volumes:
+      - bea_backend_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  staff-portal:
+    build:
+      context: ./staff_portal
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  bea_backend_data:
