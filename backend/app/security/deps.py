@@ -22,6 +22,13 @@ class AuthenticatedStaff:
     staff_id: str
     username: str
     role: str
+    department: str = "KYC_OPERATIONS"
+    wilaya_scope: str = "ALL"
+    clearance_level: int = 2
+    permissions: tuple[str, ...] = ()
+
+    def has_permission(self, permission: str) -> bool:
+        return self.role == "ADMIN" or permission in self.permissions
 
 
 def get_settings(request: Request) -> Settings:
@@ -102,7 +109,15 @@ def get_current_staff_user(
             detail="Staff account is inactive or missing.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return AuthenticatedStaff(staff_id=staff.id, username=staff.username, role=staff.role)
+    return AuthenticatedStaff(
+        staff_id=staff.id,
+        username=staff.username,
+        role=staff.role,
+        department=staff.department,
+        wilaya_scope=staff.wilaya_scope,
+        clearance_level=staff.clearance_level,
+        permissions=tuple(staff.effective_permissions()),
+    )
 
 
 def require_staff_admin(
@@ -114,3 +129,22 @@ def require_staff_admin(
             detail="ADMIN role required.",
         )
     return staff
+
+
+def require_staff_permission(permission: str, min_clearance: int = 1):
+    """ABAC policy guard checking permission capability and minimum clearance level."""
+
+    def _guard(staff: AuthenticatedStaff = Depends(get_current_staff_user)) -> AuthenticatedStaff:
+        if not staff.has_permission(permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required ABAC permission: {permission}.",
+            )
+        if staff.clearance_level < min_clearance and staff.role != "ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Minimum clearance level {min_clearance} required.",
+            )
+        return staff
+
+    return _guard

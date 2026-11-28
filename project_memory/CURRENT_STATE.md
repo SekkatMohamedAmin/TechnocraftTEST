@@ -1,7 +1,7 @@
 # Current State
 
 **Last Updated**: 2026-11-28
-**Current Phase**: Phase 4 complete (DEC-020): Server-side ICAO 9303 MRZ OCR (Tesseract 5 adapter + TD1/TD3 parser), following Phase 1 (pipeline/PAD), Phase 2 (accounts/biometric login + Flutter wiring), and Phase 3 (Staff Review Portal).
+**Current Phase**: Production Staff Operations Portal (`feature/staff-portal-prod`): ABAC + agent provisioning, full search/filter/sort, live onboarding & login SSE telemetry, document/MRZ inspection, and in-depth AI layer diagnostics (`96` backend tests passing, `staff_portal` build passing).
 
 ## What Currently Works (verified in session on 2026-11-28)
 - **AI Workspace (`ai/.venv`)**:

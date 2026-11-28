@@ -1,5 +1,10 @@
 # Progress Log
 
+## 2026-11-28 — Production Staff Operations Portal (`feature/staff-portal-prod`)
+- Added ABAC attributes (`role` in `ADMIN|SUPERVISOR|REVIEWER|AUDITOR`, `department`, `wilaya_scope`, `clearance_level`, `permissions`) via Alembic `0010_staff_abac` and `require_staff_permission()`.
+- Added staff agent provisioning & management (`GET/POST /api/v1/staff/agents`, `PATCH /api/v1/staff/agents/{staff_id}`), full search/filter/sort on `/kyc/queue`, `/audit/events`, and `/logins`, plus real-time onboarding & biometric login telemetry (`GET /api/v1/staff/telemetry/summary`, SSE `/api/v1/staff/telemetry/stream`).
+- Upgraded `staff_portal/` React SPA with 5 ABAC-gated views: Live Onboardings & Logins, KYC Review & In-Depth AI Layer Inspector, Biometric Logins, Agents & ABAC, and Audit Log (`tsc -b && vite build` passing, backend `96 passed`).
+
 ## 2026-11-28 — Real-Time AI Active-Challenge Guidance (REST + WebSocket + Flutter)
 - Added `ai/liveness/live_guidance.py` (`evaluate_live_guidance_frame`) reusing `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio`, and `classify_pose` to emit UX coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LEFT`/`TURN_RIGHT`/`FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`).
 - Added `LiveGuidanceResponse` (`schemas/kyc.py`), `RealAIVerificationAdapter.guide_liveness_frame()` (`verification_adapter.py`), and `POST` + `WS /api/v1/kyc/sessions/{session_id}/liveness/guide` (`api/v1/kyc.py`).

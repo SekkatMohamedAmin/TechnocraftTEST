@@ -619,8 +619,11 @@ Staff accounts (`ADMIN` or `REVIEWER`) are CLI-seeded (`python -m app.cli.seed_s
 - `GET /api/v1/staff/kyc/queue/stream?state=MANUAL_REVIEW&once=false` → Server-Sent Events (`text/event-stream`, `event: queue_update`) pushing queue updates.
 - `GET /api/v1/staff/kyc/sessions/{session_id}` → `StaffKYCSessionDetail` (queue fields plus `document_metadata`, `capture_metadata`, `dossier_id`, `audit_events`).
 - `POST /api/v1/staff/kyc/sessions/{session_id}/decision` (`StaffDecisionRequest`: `decision` in `APPROVE | REJECT`, `note`) → `StaffDecisionResponse`. Transitions `MANUAL_REVIEW` to `BIOMETRIC_APPROVED` or `BIOMETRIC_REJECTED` and records a `STAFF_KYC_APPROVED` / `STAFF_KYC_REJECTED` audit event.
-- `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]`.
-- `POST /api/v1/staff/users/{user_id}/unlock` (`ADMIN` role only) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.
+- `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]` (supports `q`, `event_type`, `session_id`, `sort_dir`, `offset`).
+- `POST /api/v1/staff/users/{user_id}/unlock` (`users:unlock` + clearance ≥ 3) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.
+- `GET /api/v1/staff/agents`, `POST /api/v1/staff/agents` (`CreateStaffAgentRequest`), `PATCH /api/v1/staff/agents/{staff_id}` (`UpdateStaffAgentRequest`) — ABAC staff agent provisioning & management (`staff:manage`).
+- `GET /api/v1/staff/logins` — searchable/filterable biometric login tracking (`logins:read`).
+- `GET /api/v1/staff/telemetry/summary` & `GET /api/v1/staff/telemetry/stream` (SSE `telemetry_update`) — real-time onboarding + login tracking (`kyc:read`).
 
 ---
 

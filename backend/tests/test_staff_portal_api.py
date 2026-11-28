@@ -65,7 +65,11 @@ def test_staff_seeding_and_totp_login(client: TestClient, db_session_factory) ->
     token = _login_staff(client, "admin_one", "StrongPass!123", secret)
     me = client.get("/api/v1/staff/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
-    assert me.json() == {"staff_id": staff_id, "username": "admin_one", "role": "ADMIN"}
+    me_body = me.json()
+    assert me_body["staff_id"] == staff_id
+    assert me_body["username"] == "admin_one"
+    assert me_body["role"] == "ADMIN"
+    assert "staff:manage" in me_body["permissions"]
 
 
 def test_staff_and_customer_jwt_isolation(client: TestClient, db_session_factory) -> None:
@@ -291,3 +295,113 @@ def test_route_rejections_to_manual_review(db_session_factory, monkeypatch) -> N
         q = c.get("/api/v1/staff/kyc/queue", headers={"Authorization": f"Bearer {rev_token}"})
         assert q.status_code == 200
         assert any(item["session_id"] == sid for item in q.json())
+
+
+def test_staff_abac_agent_creation_search_sort_and_telemetry(client: TestClient, db_session_factory) -> None:
+    _, adm_secret = _seed_staff(db_session_factory, "adm_abac", "StrongPass!123", "ADMIN")
+    adm_token = _login_staff(client, "adm_abac", "StrongPass!123", adm_secret)
+
+    # Admin provisions an AUDITOR with clearance 1 and no ai_scores:read / kyc:decide / staff:manage
+    create_res = client.post(
+        "/api/v1/staff/agents",
+        headers={"Authorization": f"Bearer {adm_token}"},
+        json={
+            "username": "auditor_1",
+            "password": "StrongPass!123",
+            "role": "AUDITOR",
+            "department": "COMPLIANCE",
+            "wilaya_scope": "Alger",
+            "clearance_level": 1,
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    auditor_data = create_res.json()
+    auditor_token = _login_staff(client, "auditor_1", "StrongPass!123", auditor_data["totp_secret"])
+
+    now = datetime.now(timezone.utc)
+    s_high = f"kyc_sess_{uuid.uuid4().hex[:12]}"
+    s_low = f"kyc_sess_{uuid.uuid4().hex[:12]}"
+    with db_session_factory() as db:
+        db.add(
+            KYCSession(
+                id=s_high,
+                owner_user_id="usr_a",
+                state=KYCState.MANUAL_REVIEW.value,
+                expires_at=now + timedelta(minutes=30),
+                document_metadata={"document_type": "passport"},
+                pipeline_result={"decision": "MANUAL_REVIEW", "face_similarity": 0.72, "reason": "QUALITY_REVIEW_REQUIRED"},
+            )
+        )
+        db.add(
+            KYCSession(
+                id=s_low,
+                owner_user_id="usr_b",
+                state=KYCState.MANUAL_REVIEW.value,
+                expires_at=now + timedelta(minutes=30),
+                document_metadata={"document_type": "national_id"},
+                pipeline_result={"decision": "FACE_MISMATCH", "face_similarity": 0.15, "reason": "IDENTITY_MISMATCH"},
+            )
+        )
+        db.commit()
+
+    # Admin search, filter, and sort by face_similarity desc
+    q_sorted = client.get(
+        "/api/v1/staff/kyc/queue?state=MANUAL_REVIEW&sort_by=face_similarity&sort_dir=desc",
+        headers={"Authorization": f"Bearer {adm_token}"},
+    )
+    assert q_sorted.status_code == 200
+    items = q_sorted.json()
+    assert items[0]["session_id"] == s_high
+    assert items[1]["session_id"] == s_low
+
+    q_filtered = client.get(
+        "/api/v1/staff/kyc/queue?state=ALL&document_type=passport&min_similarity=0.5",
+        headers={"Authorization": f"Bearer {adm_token}"},
+    )
+    assert q_filtered.status_code == 200
+    assert [i["session_id"] for i in q_filtered.json()] == [s_high]
+
+    # ABAC: AUDITOR cannot see pipeline_result, decide KYC, or manage agents
+    aud_detail = client.get(
+        f"/api/v1/staff/kyc/sessions/{s_high}",
+        headers={"Authorization": f"Bearer {auditor_token}"},
+    )
+    assert aud_detail.status_code == 200
+    assert aud_detail.json()["pipeline_result"] is None
+
+    assert (
+        client.post(
+            f"/api/v1/staff/kyc/sessions/{s_high}/decision",
+            headers={"Authorization": f"Bearer {auditor_token}"},
+            json={"decision": "APPROVE", "note": "Should be forbidden"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get("/api/v1/staff/agents", headers={"Authorization": f"Bearer {auditor_token}"}).status_code == 403
+    )
+
+    # Telemetry summary + SSE stream + logins list
+    summary = client.get("/api/v1/staff/telemetry/summary", headers={"Authorization": f"Bearer {adm_token}"})
+    assert summary.status_code == 200
+    assert summary.json()["manual_review_count"] >= 2
+
+    sse = client.get("/api/v1/staff/telemetry/stream?once=true", headers={"Authorization": f"Bearer {adm_token}"})
+    assert sse.status_code == 200
+    assert "event: telemetry_update" in sse.text
+    assert s_high in sse.text
+
+    logins = client.get("/api/v1/staff/logins", headers={"Authorization": f"Bearer {adm_token}"})
+    assert logins.status_code == 200
+
+    # Admin disables auditor -> auditor token is rejected
+    patch_res = client.patch(
+        f"/api/v1/staff/agents/{auditor_data['staff_id']}",
+        headers={"Authorization": f"Bearer {adm_token}"},
+        json={"active": False},
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["active"] is False
+    assert (
+        client.get("/api/v1/staff/me", headers={"Authorization": f"Bearer {auditor_token}"}).status_code == 401
+    )
