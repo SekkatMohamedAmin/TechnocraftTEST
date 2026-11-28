@@ -227,3 +227,29 @@ grab-count and wall-clock caps.
 be shorter than the real one, so the minimum-duration check is not weakened.
 
 **Status**: Implemented and unit-tested with simulated phone timestamp patterns; real-device confirmation pending.
+
+## DEC-022 — Transaction Security Pipeline: QR Payments, Transfers, Wallet (2026-11-28)
+
+**Context**: The spec (§3.2–3.3) asks for merchant QR payments, a personal QR to receive money, transfers to another user
+by phone number, wallet balance and history, biometric authentication before each payment, OTP for high-value
+transactions and digital receipts. The previous flow only debited a free-text `recipient_reference`: nobody was credited,
+any string was accepted as a QR, and there was no risk policy.
+
+**Decision** (team lead answers, 2026-11-28):
+- Wallet consultation: session + device Face ID / Touch ID (client gate). AI face step-up on **every** payment and transfer.
+- QR codes are **signed by the bank** (HMAC-SHA256, `BEA_QR_SIGNING_KEY`); merchant codes optionally fix the amount;
+  personal receive codes expire after 15 minutes.
+- Transfers are addressed by **phone number** (spec wording) or by the recipient's personal QR; the server returns the
+  masked name ("Prénom N.") before the user authenticates. The team lead had picked customer number; the spec wins.
+- Server-side intent (`txi_`) fixes counterparty, amount and required factors; the face step-up is bound to the intent id,
+  so the verified operation is exactly the executed one. OTP is added at >= 50 000 DZD.
+- Risk policy: 200 000 DZD per operation, 300 000 DZD per rolling 24 h, 10 operations per 10 min, 10 failed phone
+  lookups per hour, balance check; flags HIGH_VALUE / NEW_RECIPIENT / FIXED_AMOUNT_QR.
+- Execution is one database transaction: claim intent, consume step-up, conditional debit, credit, two ledger lines.
+- Receipts show what protected the operation (factors and check statuses), never raw scores; the payee sees no security
+  details of the payer.
+
+**Not done / honest limits**: no SMS gateway (OTP returned only in development/demo, production refuses); merchants are
+registered with a CLI, not a portal; limits are checked before the atomic block (a concurrent burst on SQLite is
+serialised by the database, on PostgreSQL the daily-limit check would need a row lock); no push notifications; offline
+mode not built. The legacy `/payments/*` routes remain for backward compatibility.

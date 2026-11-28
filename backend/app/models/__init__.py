@@ -7,6 +7,7 @@ from app.models.login_verification import LoginVerification
 from app.models.payment import Payment
 from app.models.payment_verification import PaymentVerification
 from app.models.staff_user import StaffUser
+from app.models.transaction import LedgerEntry, Merchant, Transaction, TransactionIntent
 from app.models.user import User
 from app.models.wallet import Wallet
 
@@ -18,6 +19,10 @@ __all__ = [
     "Payment",
     "PaymentVerification",
     "StaffUser",
+    "LedgerEntry",
+    "Merchant",
+    "Transaction",
+    "TransactionIntent",
     "User",
     "Wallet",
 ]

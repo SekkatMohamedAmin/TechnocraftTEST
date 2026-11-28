@@ -1096,6 +1096,44 @@ class _SignInState extends State<SignIn> {
   );
 }
 
+/// `+213` field prefix with the Algerian flag (account opening, transfers).
+Widget algeriaPhonePrefix() => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Semantics(
+        label: 'Algérie',
+        image: true,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SvgPicture.asset(
+            'assets/icons/algeria.svg',
+            width: 24,
+            height: 16,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ),
+      const SizedBox(width: 7),
+      const Text(
+        '+213',
+        style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(width: 10),
+      const SizedBox(
+        height: 20,
+        child: VerticalDivider(width: 1, color: Color(0xffd3dfe9)),
+      ),
+    ],
+  ),
+);
+
+/// National mobile number after `+213` (5, 6 or 7 then 8 digits); spaces
+/// are ignored.
+bool isAlgerianMobile(String value) =>
+    RegExp(r'^[567][0-9]{8}$').hasMatch(value.replaceAll(' ', ''));
+
 class AccountOpening extends StatefulWidget {
   const AccountOpening({super.key, this.initialStep = 0});
   final int initialStep;
@@ -1379,50 +1417,10 @@ class _AccountOpeningState extends State<AccountOpening> {
                             ),
                             field(
                               'Numéro de mobile',
-                              prefixIcon: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Semantics(
-                                      label: 'Algérie',
-                                      image: true,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(3),
-                                        child: SvgPicture.asset(
-                                          'assets/icons/algeria.svg',
-                                          width: 24,
-                                          height: 16,
-                                          excludeFromSemantics: true,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 7),
-                                    const Text(
-                                      '+213',
-                                      style: TextStyle(
-                                        color: ink,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    const SizedBox(
-                                      height: 20,
-                                      child: VerticalDivider(
-                                        width: 1,
-                                        color: Color(0xffd3dfe9),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              prefixIcon: algeriaPhonePrefix(),
                               example: '661 23 45 45',
                               keyboard: TextInputType.phone,
-                              valid: (s) => RegExp(
-                                r'^[567][0-9]{8}$',
-                              ).hasMatch(s.replaceAll(' ', '')),
+                              valid: isAlgerianMobile,
                             ),
                             caption(
                               'Un code de vérification vous sera envoyé par SMS.',

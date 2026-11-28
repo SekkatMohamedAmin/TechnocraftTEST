@@ -68,6 +68,20 @@ class Settings(BaseSettings):
     allow_kyc_session_payments: bool = False
     cors_allow_origins: list[str] = []
 
+    # Transaction security pipeline (DEC-022): QR payments and user-to-user transfers.
+    # HMAC key for bank-signed QR payloads. Required outside development/demo; in development a
+    # random key is persisted in `biometric_storage_dir/.dev_qr_signing_key` so printed QRs survive restarts.
+    qr_signing_key: str = ""
+    personal_qr_ttl_minutes: int = Field(default=15, ge=1, le=1440)
+    transaction_intent_ttl_seconds: int = Field(default=300, ge=60, le=1800)
+    transaction_max_amount: str = "200000.00"
+    daily_outgoing_limit: str = "300000.00"  # rolling 24 h, all outgoing transactions
+    high_value_otp_threshold: str = "50000.00"  # at or above: OTP in addition to the face step-up
+    max_outgoing_per_10_minutes: int = Field(default=10, ge=1)
+    recipient_lookup_max_failures_per_hour: int = Field(default=10, ge=1)
+    otp_ttl_seconds: int = Field(default=300, ge=60, le=900)
+    otp_max_attempts: int = Field(default=3, ge=1, le=10)
+
     model_config = SettingsConfigDict(
         env_prefix="BEA_",
         env_file=".env",
@@ -88,6 +102,25 @@ class Settings(BaseSettings):
         if self.app_env == "development" and self.dev_auth_enabled:
             return _EPHEMERAL_DEV_SECRET
         raise RuntimeError("BEA_JWT_SECRET_KEY must be configured outside development mode.")
+
+    @property
+    def dev_channels_enabled(self) -> bool:
+        """Simulated delivery channels (e.g. returning a transaction OTP in the response) are dev/demo only."""
+        return self.app_env.strip().lower() in ("development", "demo")
+
+    def resolve_qr_signing_key(self) -> bytes:
+        """Return the QR HMAC key: configured value, or a persisted dev-only key file."""
+        if self.qr_signing_key:
+            if len(self.qr_signing_key) < 32:
+                raise RuntimeError("BEA_QR_SIGNING_KEY must be at least 32 characters.")
+            return self.qr_signing_key.encode("utf-8")
+        if not self.dev_channels_enabled:
+            raise RuntimeError("BEA_QR_SIGNING_KEY must be configured outside development/demo.")
+        key_file = Path(self.biometric_storage_dir) / ".dev_qr_signing_key"
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        if not key_file.exists():
+            key_file.write_text(secrets.token_hex(32), encoding="ascii")
+        return key_file.read_text(encoding="ascii").strip().encode("ascii")
 
 
 settings = Settings()

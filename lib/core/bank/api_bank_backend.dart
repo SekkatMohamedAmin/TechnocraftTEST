@@ -270,6 +270,9 @@ class ApiBankBackend extends BankBackend {
     return PaymentStepUpResult(
       status: status,
       reason: '${json['reason'] ?? ''}',
+      liveness: _check(json['temporal_liveness']),
+      identityMatch: _check(json['identity_match']),
+      antiSpoofing: _check(json['passive_anti_spoofing']),
     );
   }
 
@@ -292,6 +295,195 @@ class ApiBankBackend extends BankBackend {
       authorizedAt: _date(json['authorized_at']),
     );
   }
+
+  static const _intents = '/api/v1/transactions/intents';
+
+  @override
+  Future<TransactionIntent> createTransactionIntent({
+    required String type,
+    String? qrPayload,
+    String? recipientPhone,
+    String? amount,
+    String? note,
+  }) async {
+    final cleanNote = note?.trim();
+    return _intent(
+      await _api.post(
+        _intents,
+        body: {
+          'type': type,
+          'qr_payload': ?qrPayload,
+          'recipient_phone': ?recipientPhone,
+          'amount': ?amount,
+          if (cleanNote != null && cleanNote.isNotEmpty) 'note': cleanNote,
+        },
+      ),
+    );
+  }
+
+  @override
+  Future<LivenessChallenge> startIntentFaceVerification(
+    String intentId,
+  ) async => _challenge(
+    await _api.post('$_intents/${_id(intentId)}/face-verification'),
+    idKey: 'verification_id',
+  );
+
+  @override
+  Future<OtpChallenge> requestIntentOtp(String intentId) async {
+    final json = await _api.post('$_intents/${_id(intentId)}/otp');
+    return OtpChallenge(
+      intentId: _string(json, 'intent_id'),
+      expiresAt: _date(json['expires_at']) ?? (throw invalidResponse),
+      attemptsRemaining: _int(json['attempts_remaining']) ?? 0,
+      delivery: _string(json, 'delivery'),
+      devCode: _optional(json['dev_code']),
+    );
+  }
+
+  @override
+  Future<TransactionReceipt> confirmIntent(
+    String intentId, {
+    required String verificationId,
+    String? otp,
+  }) async => _receipt(
+    await _api.post(
+      '$_intents/${_id(intentId)}/confirm',
+      body: {'verification_id': verificationId, 'otp': ?otp},
+    ),
+  );
+
+  @override
+  Future<TransactionReceipt> receipt(String transactionId) async => _receipt(
+    await _api.get('/api/v1/transactions/${_id(transactionId)}/receipt'),
+  );
+
+  @override
+  Future<List<WalletTransaction>> walletTransactions() async {
+    final json = await _api.get(
+      '/api/v1/wallet/transactions',
+      query: const {'limit': '50'},
+    );
+    final items = json['items'];
+    if (items is! List) throw invalidResponse;
+    return [
+      for (final item in items)
+        if (item is Map<String, dynamic>)
+          WalletTransaction(
+            transactionId: _string(item, 'transaction_id'),
+            reference: _string(item, 'reference'),
+            type: _string(item, 'type'),
+            direction: _direction(item),
+            amount: _decimal(item, 'amount'),
+            currency: _string(item, 'currency'),
+            counterpartyDisplay: _string(item, 'counterparty_display'),
+            note: _optional(item['note']),
+            createdAt: _date(item['created_at']) ?? (throw invalidResponse),
+            balanceAfter: _decimal(item, 'balance_after'),
+          )
+        else
+          throw invalidResponse,
+    ];
+  }
+
+  @override
+  Future<ReceiveQr> receiveQr({String? amount}) async {
+    final json = await _api.get(
+      '/api/v1/wallet/qr',
+      query: amount == null ? null : {'amount': amount},
+    );
+    return ReceiveQr(
+      payload: _string(json, 'qr_payload'),
+      displayName: _string(json, 'display_name'),
+      currency: _string(json, 'currency'),
+      expiresAt: _date(json['expires_at']),
+      phoneMasked: _optional(json['phone_masked']),
+      amount: json['amount'] == null ? null : _decimal(json, 'amount'),
+    );
+  }
+
+  static TransactionIntent _intent(Map<String, dynamic> json) {
+    final party = json['counterparty'];
+    if (party is! Map<String, dynamic>) throw invalidResponse;
+    final required = _strings(json['required_factors']);
+    if (required.isEmpty) throw invalidResponse;
+    return TransactionIntent(
+      id: _string(json, 'intent_id'),
+      type: _string(json, 'type'),
+      status: _string(json, 'status'),
+      amount: _decimal(json, 'amount'),
+      currency: _string(json, 'currency'),
+      counterparty: Counterparty(
+        kind: _string(party, 'kind'),
+        displayName: _string(party, 'display_name'),
+        reference: _optional(party['reference']),
+        verifiedByBank: party['verified_by_bank'] == true,
+      ),
+      note: _optional(json['note']),
+      requiredFactors: required,
+      completedFactors: _strings(json['completed_factors'] ?? const []),
+      riskFlags: _strings(json['risk_flags'] ?? const []),
+      expiresAt: _date(json['expires_at']) ?? (throw invalidResponse),
+      failureReason: _optional(json['failure_reason']),
+      transactionId: _optional(json['transaction_id']),
+    );
+  }
+
+  static TransactionReceipt _receipt(Map<String, dynamic> json) {
+    final security = json['security'];
+    return TransactionReceipt(
+      transactionId: _string(json, 'transaction_id'),
+      reference: _string(json, 'reference'),
+      type: _string(json, 'type'),
+      status: _string(json, 'status'),
+      direction: _direction(json),
+      amount: _decimal(json, 'amount'),
+      currency: _string(json, 'currency'),
+      payerDisplay: _string(json, 'payer_display'),
+      payeeDisplay: _string(json, 'payee_display'),
+      note: _optional(json['note']),
+      createdAt: _date(json['created_at']) ?? (throw invalidResponse),
+      balanceAfter: json['balance_after'] == null
+          ? null
+          : _decimal(json, 'balance_after'),
+      security: security is Map<String, dynamic>
+          ? SecuritySummary(
+              factors: _strings(security['factors'] ?? const []),
+              verificationId: _string(security, 'verification_id'),
+              verifiedAt: _date(security['verified_at']),
+              liveness: _check(security['liveness']) ?? _unknown,
+              faceMatch: _check(security['face_match']) ?? _unknown,
+              antiSpoofing: _check(security['anti_spoofing']) ?? _unknown,
+              otpVerified: security['otp_verified'] == true,
+            )
+          : null,
+    );
+  }
+
+  static const _unknown = CheckStatus('UNKNOWN');
+
+  /// Keeps only `status` and `method`: scores are never parsed.
+  static CheckStatus? _check(Object? value) {
+    if (value is! Map) return null;
+    final status = value['status'];
+    if (status is! String || status.isEmpty) return null;
+    return CheckStatus(status, method: _optional(value['method']));
+  }
+
+  static String _direction(Map<String, dynamic> json) =>
+      switch (json['direction']) {
+        'DEBIT' => 'DEBIT',
+        'CREDIT' => 'CREDIT',
+        _ => throw invalidResponse,
+      };
+
+  static List<String> _strings(Object? value) {
+    if (value is! List) throw invalidResponse;
+    return [for (final v in value) '$v'];
+  }
+
+  static String? _optional(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
 
   static KycSession _session(Map<String, dynamic> json) {
     final actions = json['permitted_next_actions'];

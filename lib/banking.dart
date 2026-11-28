@@ -104,6 +104,8 @@ class Operation {
     this.memo = '',
     this.incoming = false,
     this.date,
+    this.transactionId,
+    this.balanceAfter,
   });
   final String name, detail, time, day, amount;
   final String type, party, reference, memo;
@@ -111,6 +113,12 @@ class Operation {
 
   /// Real date of a server payment; `null` for the fixed November samples.
   final DateTime? date;
+
+  /// Server transaction (connected mode): its receipt can be fetched.
+  final String? transactionId;
+
+  /// Wallet balance after this line, decimal string from the server.
+  final String? balanceAfter;
   final IconData icon;
   final bool incoming;
   String get total => '${incoming ? '+' : '−'} $amount DZD';
@@ -801,7 +809,14 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
                 fontWeight: FontWeight.w800,
               ),
             ),
-            onTap: () => showReceipt(context, item),
+            onTap: () => showReceipt(
+              context,
+              item,
+              // Connected: the payer's receipt lists what protected it.
+              receipt: live != null && item.transactionId != null
+                  ? live!.bank.receipt(item.transactionId!)
+                  : null,
+            ),
           ),
         ],
       ],
@@ -993,13 +1008,9 @@ class _BankingState extends State<Banking> with PrivateVisibility<Banking> {
       ),
       const SizedBox(height: 9),
       // The November totals are sample figures; connected mode lists only
-      // server payments and says how many rejected attempts are not shown.
+      // the operations the server executed (refused attempts debit nothing).
       if (live != null)
-        caption(
-          live!.rejectedCount == 0
-              ? 'Paiements autorisés par le serveur.'
-              : 'Paiements autorisés par le serveur · ${live!.rejectedCount} tentative(s) refusée(s) non affichée(s), aucun débit.',
-        )
+        caption('Opérations exécutées par le serveur (portefeuille simulé).')
       else
         Row(
           children: [
@@ -1262,6 +1273,7 @@ class _TransfersState extends State<Transfers> {
 
   @override
   Widget build(BuildContext context) {
+    if (_Live.of(context) != null) return connectedTransfers();
     final recipients = _DemoWalletScope.of(context).recipients;
     final visible = recipients
         .where(
@@ -1430,6 +1442,67 @@ class _TransfersState extends State<Transfers> {
     );
   }
 
+  /// Connected mode: the bank resolves the beneficiary from a mobile number;
+  /// the demo recipients (no phone number) are not offered.
+  Widget connectedTransfers() => Scaffold(
+    backgroundColor: paper,
+    appBar: AppBar(
+      actions: const [beaHeaderLogo],
+      centerTitle: true,
+      title: const Text(
+        'Virements',
+        style: TextStyle(color: ink, fontSize: 16),
+      ),
+    ),
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                children: [
+                  panel(
+                    Column(
+                      children: [
+                        roundIcon(Icons.phone_iphone),
+                        const SizedBox(height: 12),
+                        heading('Virement vers un client BEA', size: 19),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Saisissez son numéro de mobile. Son nom vous sera présenté par la banque avant toute confirmation.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: addPhoneRecipient,
+                icon: const Icon(Icons.add),
+                label: const Text('Nouveau bénéficiaire'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Future<void> addPhoneRecipient() async {
+    final phone = await showDialog<String>(
+      context: context,
+      builder: (_) => const _PhoneRecipientDialog(),
+    );
+    if (!mounted || phone == null) return;
+    await open(context, TransferAmount.connected(phone: phone));
+  }
+
   Future<void> addRecipient() async {
     final recipient = await showDialog<(String, String)>(
       context: context,
@@ -1497,14 +1570,112 @@ class _RecipientDialogState extends State<RecipientDialog> {
 }
 
 class TransferAmount extends StatefulWidget {
-  const TransferAmount({super.key, required this.name, required this.last});
-  final String name, last;
+  const TransferAmount({
+    super.key,
+    required this.name,
+    required String this.last,
+  }) : phone = null,
+       qrPayload = null,
+       transactionType = TransactionTypes.transfer;
+
+  /// Connected mode: the server resolves the payee from [phone] (9 national
+  /// digits) or a bank [qrPayload]; nothing entered here is shown as a name.
+  const TransferAmount.connected({
+    super.key,
+    this.phone,
+    this.qrPayload,
+    this.transactionType = TransactionTypes.transfer,
+  }) : name = '',
+       last = null;
+  final String name;
+  final String? last, phone, qrPayload;
+  final String transactionType;
+  bool get connected => phone != null || qrPayload != null;
   @override
   State<TransferAmount> createState() => _TransferAmountState();
 }
 
 class _TransferAmountState extends State<TransferAmount> {
   String amount = '0';
+  String note = '';
+  bool creating = false;
+  bool get merchant => widget.transactionType == TransactionTypes.qrPayment;
+
+  Future<void> startIntent() async {
+    final live = _Live.read(context);
+    if (live == null || creating) return;
+    setState(() => creating = true);
+    await _payWithIntent(
+      context,
+      live,
+      type: widget.transactionType,
+      qrPayload: widget.qrPayload,
+      recipientPhone: widget.phone == null ? null : '+213${widget.phone}',
+      amount: '$amount.00',
+      note: note.isEmpty ? null : note,
+    );
+    if (mounted) setState(() => creating = false);
+  }
+
+  Future<void> editNote() async {
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => _NoteDialog(initial: note),
+    );
+    if (mounted && value != null) setState(() => note = value.trim());
+  }
+
+  Widget header() {
+    if (!widget.connected) {
+      return ListTile(
+        leading: CircleAvatar(
+          child: Text(
+            widget.name
+                .split(RegExp(r'\s+'))
+                .map((w) => w.characters.first)
+                .take(2)
+                .join(),
+          ),
+        ),
+        title: Text(
+          widget.name,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+        subtitle: Text('Compte •••• ${widget.last}'),
+        trailing: TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Modifier'),
+        ),
+      );
+    }
+    return ListTile(
+      leading: CircleAvatar(
+        child: Icon(
+          widget.phone != null ? Icons.phone_iphone : Icons.qr_code_2,
+          size: 20,
+        ),
+      ),
+      title: Text(
+        widget.phone != null
+            ? formatPhone(widget.phone!)
+            : merchant
+            ? 'QR marchand BEA'
+            : 'QR client BEA',
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      ),
+      // One line: ListTile intrinsic height ignores wrapped subtitles.
+      subtitle: const Text(
+        'Nom vérifié par la banque',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Modifier'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -1526,29 +1697,7 @@ class _TransferAmountState extends State<TransferAmount> {
                       color: paper,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        child: Text(
-                          widget.name
-                              .split(RegExp(r'\s+'))
-                              .map((w) => w.characters.first)
-                              .take(2)
-                              .join(),
-                        ),
-                      ),
-                      title: Text(
-                        widget.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                      subtitle: Text('Compte •••• ${widget.last}'),
-                      trailing: TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Modifier'),
-                      ),
-                    ),
+                    child: header(),
                   ),
                   const Spacer(),
                   const SizedBox(height: 34),
@@ -1588,6 +1737,17 @@ class _TransferAmountState extends State<TransferAmount> {
                         ),
                     ],
                   ),
+                  // The server accepts a note on transfers (API §12.3).
+                  if (widget.connected && !merchant)
+                    TextButton.icon(
+                      onPressed: creating ? null : editNote,
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: Text(
+                        note.isEmpty ? 'Ajouter un motif' : 'Motif : $note',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   const SizedBox(height: 18),
                   const Spacer(),
                   NumberPad(
@@ -1606,9 +1766,12 @@ class _TransferAmountState extends State<TransferAmount> {
                   ),
                   FilledButton(
                     onPressed:
-                        int.parse(amount) == 0 ||
+                        creating ||
+                            int.parse(amount) == 0 ||
                             int.parse(amount) > availableBalance(context)
                         ? null
+                        : widget.connected
+                        ? startIntent
                         : () => open(
                             context,
                             DemoReview(
@@ -1619,7 +1782,9 @@ class _TransferAmountState extends State<TransferAmount> {
                               icon: Icons.swap_horiz,
                             ),
                           ),
-                    child: const Text('Continuer'),
+                    child: Text(
+                      creating ? 'Vérification par la banque…' : 'Continuer',
+                    ),
                   ),
                 ],
               ),

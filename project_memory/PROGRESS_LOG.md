@@ -1,5 +1,26 @@
 # Progress Log
 
+## 2026-11-28 — Transaction Security Pipeline (DEC-022)
+- Backend: `app/security/qr_codes.py` (bank-signed QR), `app/models/transaction.py` (merchants, intents, transactions,
+  ledger), migration `0010_transactions` (+ `users.phone_number`), `app/services/transaction_service.py` (7-stage pipeline),
+  `app/api/v1/transactions.py`, wallet history and receive-QR routes, `python -m app.cli.merchant`.
+- Account opening now stores the normalised mobile number and `first_name last_name` as `full_name`.
+- Tests: `backend/tests/test_transactions.py` (22): transfers by phone, merchant QR (fixed amount), personal QR (expiry),
+  tampered / foreign-key / demo QR refused, single-use step-up bound to the intent, rejected face blocks money, OTP flow
+  and attempt limit, production refuses simulated OTP, limits, unenrolled payer, expiry, ownership, lookup rate limit.
+  Contract and migration guards updated. Backend 125 passed.
+- Docs: API_CONTRACT §12, DEC-022, REQUIREMENTS_TRACEABILITY (REQ-BANK-01, REQ-P1-02, REQ-P1-05), OQ-09 resolved.
+- Flutter (connected mode; demo mode unchanged): new `lib/transactions.dart` (review built from the server intent,
+  face-check result panel with liveness / face match / anti-fraud statuses, OTP dialog with a labelled demo-code banner,
+  receipt "Sécurité de l’opération"), `lib/core/bank/bank_qr.dart` (routing hint only), QR scanner sends `BEAQR1.` codes to
+  the server, "Mon code QR" renders the server-signed code, transfers take a phone number, history uses
+  `/wallet/transactions` and opens server receipts. `BankBackend` / `ApiBankBackend` / `DemoBankBackend` extended.
+- Flutter checks (`--no-pub`, pub get needs Windows Developer Mode): analyze 0 errors (6 pre-existing warnings/infos in
+  untouched files; the baseline compile error in `test/connected_design_test.dart` is fixed). Tests 53 passed / 11 failed vs
+  baseline 29 / 7 on an untouched checkout: no test that passed before fails now; 24 new tests pass. The 11 failures are
+  6 pre-existing ones plus 5 old KYC / sign-in tests in `connected_design_test.dart` that could not compile before and are
+  stale against the current splash / PIN sign-in design (KI-29). Not run on a device or against a live server.
+
 ## 2026-11-28 — Threshold Calibration Tooling for a Consented ENSIA Collection
 - Decision (team lead): calibrate thresholds on a consented in-house collection; no public dataset is lawful and
   representative of Algerian customers (web search found only web-scraped sets such as FAGE_v2).

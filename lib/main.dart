@@ -32,6 +32,7 @@ import 'core/storage/device_unlock_store.dart';
 import 'app/motion.dart';
 import 'core/bank/api_bank_backend.dart';
 import 'core/bank/bank_backend.dart';
+import 'core/bank/bank_qr.dart';
 import 'core/bank/challenge_directions.dart';
 import 'core/bank/demo_bank_backend.dart';
 import 'core/config/app_config.dart';
@@ -47,6 +48,7 @@ part 'payments.dart';
 part 'preview.dart';
 part 'capture.dart';
 part 'connected.dart';
+part 'transactions.dart';
 
 const navy = Color(0xff063b70);
 const ink = Color(0xff122b3f);
@@ -78,11 +80,16 @@ class BeaApp extends StatefulWidget {
     super.key,
     this.backend,
     this.capture = const CaptureDevices(),
+    this.home,
   });
 
   /// Defaults to [DemoBankBackend] (design preview).
   final BankBackend? backend;
   final CaptureDevices capture;
+
+  /// First screen; defaults to [BeaStartup]. Tests use it to open a screen
+  /// directly inside the app's scopes.
+  final Widget? home;
 
   @override
   State<BeaApp> createState() => _BeaAppState();
@@ -210,7 +217,7 @@ class _BeaAppState extends State<BeaApp> {
         ),
       ),
     ),
-    home: const BeaStartup(),
+    home: widget.home ?? const BeaStartup(),
   );
 }
 
