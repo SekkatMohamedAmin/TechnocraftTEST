@@ -208,3 +208,13 @@
 
 Added confirmation for card lock/unlock, sign-out and saving a branch request. Regression tests cover cancellation, lock and draft restoration, balance visibility and the focused phone field. The catalogue contains BEA’s four personal and two corporate Mastercards.
 >>>>>>> 50756fc (Update BEA app and project files)
+
+## 2026-11-28 — Captured document photos in onboarding preview
+- Kept accepted recto, verso, and passport image bytes in the onboarding screen state and replaced sample preview images with those captures; side cards show thumbnails.
+- Switching document type and restarting an expired KYC session clear the captured previews. No API contract or image-retention behavior changed.
+- `dart analyze lib` completed with no errors; two existing info notices remain in `app/private_visibility.dart`. Physical-device camera behavior remains unverified.
+
+## 2026-11-28 — Live document and face framing guides
+- Added live image-stream document edge detection and stabilized corner overlays for ID recto/verso and passport scans; added on-device ML Kit face detection that moves the selfie oval around the detected face. Empty detections show a searching state; detector errors are explicitly surfaced. Captures remain manual and still use the camera's full-resolution still photo.
+- Added Android YUV420 → NV21 frame conversion for ML Kit and platform-specific camera rotation/preview mapping. Added the iOS face-detector resource bundle, SPM resolution pins, and required linker flags.
+- Verification: `dart analyze lib` has no errors (two existing informational notices remain); `flutter build ios --release --no-codesign` and `flutter build apk --release` succeeded. Physical-device camera alignment/runtime detection remains unverified.

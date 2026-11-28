@@ -36,3 +36,11 @@
 ## Mobile cards and privacy · 2026-11-27
 
 The Accounts tab supports local demo card controls and saves one Mastercard selection per profile for completion in a branch. Account totals, payment-screen balances and demo card credentials start masked. The phone field uses the Algeria flag asset and fixed +213 prefix.
+
+## Mobile document capture preview · 2026-11-28
+
+After an ID recto, verso, or passport page is captured and accepted (and uploaded successfully in connected mode), the onboarding review replaces the sample with the captured image and shows per-side thumbnails. Switching document type or restarting an expired KYC session clears the captured previews. Physical-device validation remains pending.
+
+## Live KYC camera guides · 2026-11-28
+
+The in-app camera now processes its real image stream for live document corners (Apple Vision on iOS; OpenCV through `document_scan` on Android) and face bounds (on-device ML Kit). The guide polygon follows detected document edges for recto, verso, and passport pages; the selfie oval follows the detected face. A searching state remains visible until a real detection arrives, and detector failures are labeled rather than shown as successful matches. This is framing assistance only; server-side KYC still makes verification decisions. iOS release and Android release builds compiled; physical-device camera alignment and detection behavior remain to be checked.

@@ -1275,6 +1275,9 @@ class _AccountOpeningState extends State<AccountOpening> {
   late int step = widget.initialStep;
   int captures = 0;
   bool passport = false;
+  Uint8List? frontPhoto;
+  Uint8List? backPhoto;
+  Uint8List? passportPhoto;
   bool terms = false;
   bool savings = false;
   String wilaya = 'Alger';
@@ -1282,6 +1285,8 @@ class _AccountOpeningState extends State<AccountOpening> {
   /// Connected mode: form values sent as `personal_information` on submit.
   final details = <String, String>{};
   KycSession? kyc;
+  bool readingCard = false;
+  Map<String, String>? scannedFields;
   bool uploading = false;
   String? uploadError;
 
@@ -1309,8 +1314,9 @@ class _AccountOpeningState extends State<AccountOpening> {
         ),
         const SizedBox(height: 8),
         TextFormField(
-          initialValue: example,
+          initialValue: details[label],
           decoration: InputDecoration(
+            hintText: example,
             prefixIcon: prefixIcon,
             prefixIconConstraints: const BoxConstraints(minHeight: 40),
             focusedBorder: OutlineInputBorder(
@@ -1343,6 +1349,32 @@ class _AccountOpeningState extends State<AccountOpening> {
     'wilaya': wilaya,
     'account_type': savings ? 'savings' : 'current',
   };
+
+  Uint8List? get pendingSide => passport
+      ? (captures == 0 ? passportPhoto : null)
+      : switch (captures) {
+          0 => frontPhoto,
+          1 => backPhoto,
+          _ => null,
+        };
+
+  void setCurrentPhoto(Uint8List? photo) {
+    if (passport) {
+      passportPhoto = photo;
+    } else if (captures == 0) {
+      frontPhoto = photo;
+    } else {
+      backPhoto = photo;
+    }
+  }
+
+  void clearDocumentPhotos() {
+    captures = 0;
+    scannedFields = null;
+    frontPhoto = null;
+    backPhoto = null;
+    passportPhoto = null;
+  }
 
   /// Connected mode: sends one ID photo (API §8.1). Returns `true` on success.
   Future<bool> upload(_Live live, Uint8List photo) async {
@@ -1395,10 +1427,13 @@ class _AccountOpeningState extends State<AccountOpening> {
           // An expired session cannot take the remaining side: restart.
           if (e.statusCode == 410) {
             kyc = null;
-            captures = 0;
+            clearDocumentPhotos();
           }
         });
       }
+      return false;
+    } catch (_) {
+      if (mounted) setState(() => uploadError = 'L’envoi a échoué. Réessayez.');
       return false;
     } finally {
       if (mounted) setState(() => uploading = false);
@@ -1406,6 +1441,7 @@ class _AccountOpeningState extends State<AccountOpening> {
   }
 
   Future<void> advance() async {
+    if (uploading || readingCard) return;
     if (step == 0 && !form.currentState!.validate()) return;
     if (step == 0) form.currentState!.save();
     final live = _Live.read(context);
@@ -1415,31 +1451,42 @@ class _AccountOpeningState extends State<AccountOpening> {
           : captures == 0
           ? 'Recto du document'
           : 'Verso du document';
-      final photo = live == null
-          ? await open<Uint8List>(context, _PhotoCapture(title: title))
-          : await live.takePhoto(context, title);
+      final photo =
+          pendingSide ??
+          (live == null
+              ? await open<Uint8List>(context, _PhotoCapture(title: title))
+              : await live.takePhoto(context, title));
       if (!mounted || photo == null) return;
+      setState(() => setCurrentPhoto(photo));
       if (live != null && !await upload(live, photo)) return;
       if (mounted) setState(() => captures++);
       return;
     }
     if (step == 2) {
-      if (live == null) {
-        open(context, const BiometricVerification());
-        return;
+      setState(() => readingCard = true);
+      try {
+        scannedFields ??= await readCardFields([
+          if (passport && passportPhoto != null) passportPhoto!,
+          if (!passport && frontPhoto != null) frontPhoto!,
+          if (!passport && backPhoto != null) backPhoto!,
+        ]);
+      } finally {
+        if (mounted) setState(() => readingCard = false);
       }
+      if (!mounted) return;
       final restart = await open<bool>(
         context,
-        BiometricVerification(
+        AddressVerificationScreen(
           kycSessionId: kyc?.id,
-          personalInformation: personalInformation,
+          personalInformation: {...personalInformation, ...scannedFields!},
+          readAnyFields: scannedFields!.isNotEmpty,
         ),
       );
       // A rejected or expired dossier cannot continue: start a new one.
       if (mounted && restart == true) {
         setState(() {
           kyc = null;
-          captures = 0;
+          clearDocumentPhotos();
         });
       }
       return;
@@ -1466,7 +1513,7 @@ class _AccountOpeningState extends State<AccountOpening> {
           if (step == 0) {
             Navigator.pop(context);
           } else {
-            setState(() => step--);
+            if (!uploading && !readingCard) setState(() => step--);
           }
         },
       ),
@@ -1478,7 +1525,7 @@ class _AccountOpeningState extends State<AccountOpening> {
           children: [
             Row(
               children: [
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 5; i++)
                   Expanded(
                     child: AnimatedContainer(
                       duration: motionDuration(context),
@@ -1496,7 +1543,7 @@ class _AccountOpeningState extends State<AccountOpening> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(child: caption('Étape ${step + 1} sur 4')),
+                Flexible(child: caption('Étape ${step + 1} sur 5')),
                 const SizedBox(width: 12),
                 Flexible(
                   child: caption(
@@ -1504,6 +1551,7 @@ class _AccountOpeningState extends State<AccountOpening> {
                       'Informations',
                       'SMS',
                       'Pièce d’identité',
+                      'Adresse',
                       'Biométrie',
                     ][step],
                   ),
@@ -1798,15 +1846,22 @@ class _AccountOpeningState extends State<AccountOpening> {
                     ],
                     if (step == 2)
                       DocumentCapture(
-                        captures: captures,
+                        captures: captures + (pendingSide == null ? 0 : 1),
+                        pendingUpload: pendingSide != null,
                         passport: passport,
-                        onSelect: (v) => setState(() {
-                          passport = v;
-                          captures = 0;
-                          // All sides of one dossier share a document type.
-                          kyc = null;
-                          uploadError = null;
-                        }),
+                        frontPhoto: frontPhoto,
+                        backPhoto: backPhoto,
+                        passportPhoto: passportPhoto,
+                        onSelect: (v) {
+                          if (v == passport || uploading || readingCard) return;
+                          setState(() {
+                            passport = v;
+                            clearDocumentPhotos();
+                            // All sides of one dossier share a document type.
+                            kyc = null;
+                            uploadError = null;
+                          });
+                        },
                       ),
                     if (step == 2 && _Live.of(context) != null) ...[
                       const SizedBox(height: 14),
@@ -1823,23 +1878,47 @@ class _AccountOpeningState extends State<AccountOpening> {
                             style: const TextStyle(color: Color(0xffc63737)),
                           ),
                         ),
+                      if (uploadError != null &&
+                          pendingSide != null &&
+                          !uploading)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            setCurrentPhoto(null);
+                            uploadError = null;
+                          }),
+                          child: const Text('Reprendre la photo'),
+                        ),
                     ],
                   ],
                 ),
               ),
             ),
             FilledButton(
-              onPressed: [terms, code.text == '123456', !uploading, true][step]
+              onPressed:
+                  [
+                    terms,
+                    code.text == '123456',
+                    !uploading && !readingCard,
+                    true,
+                  ][step]
                   ? advance
                   : null,
               child: Text(
                 [
                   'Recevoir le code',
                   'Vérifier le code',
-                  captures >= (passport ? 1 : 2)
-                      ? 'Continuer'
+                  readingCard
+                      ? 'Lecture du document…'
+                      : uploading
+                      ? 'Envoi en cours…'
+                      : pendingSide != null
+                      ? 'Réessayer l’envoi'
+                      : captures >= (passport ? 1 : 2)
+                      ? 'Vérifier mes informations'
                       : captures == 0
-                      ? 'Capturer le recto'
+                      ? (passport
+                            ? 'Capturer la page identité'
+                            : 'Capturer le recto')
                       : 'Capturer le verso',
                   'Continuer',
                 ][step],

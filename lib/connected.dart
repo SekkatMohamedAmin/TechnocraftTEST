@@ -246,6 +246,7 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
 
   /// Offer a fresh account opening (expired or terminal session).
   bool restart = false;
+  bool approved = false;
 
   void show(_BioPhase next, {String? text, bool restartFlow = false}) {
     if (!mounted) return;
@@ -279,6 +280,10 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
     }
     final previous = phase;
     try {
+      if (approved) {
+        await submitApproved(live, id);
+        return;
+      }
       working('Génération du défi par le serveur…');
       final challenge = await bank.issueLivenessChallenge(id);
       if (!mounted) return;
@@ -304,22 +309,8 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
       final result = await bank.verifyBiometrics(id);
       switch (result.state) {
         case 'BIOMETRIC_APPROVED':
-          working('Soumission du dossier…');
-          final dossier = await bank.submitDossier(
-            id,
-            widget.personalInformation,
-          );
-          unawaited(live.refresh());
-          if (!mounted) return;
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AccountReady(
-                dossierId: dossier.dossierId,
-                enrolled: dossier.biometricEnrolled,
-              ),
-            ),
-          );
+          approved = true;
+          if (mounted) await submitApproved(live, id);
         case 'BIOMETRIC_REJECTED':
           show(
             _BioPhase.rejected,
@@ -352,7 +343,32 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
           restartFlow: e.statusCode == 410 || e.code == 'SESSION_EXPIRED',
         );
       }
+    } catch (_) {
+      show(
+        _BioPhase.failed,
+        text: 'La connexion a été interrompue. Réessayez.',
+      );
     }
+  }
+
+  Future<void> submitApproved(_Live live, String id) async {
+    working('Enregistrement du dossier…');
+    final dossier = await live.bank.submitDossier(
+      id,
+      widget.personalInformation,
+    );
+    unawaited(live.refresh());
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AccountReady(
+          dossierId: dossier.dossierId,
+          enrolled: dossier.biometricEnrolled,
+        ),
+      ),
+      (route) => route.isFirst,
+    );
   }
 
   @override
@@ -375,9 +391,23 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
           children: [
             const LinearProgressIndicator(value: 1, color: teal),
             const SizedBox(height: 22),
-            eyebrow('ÉTAPE 4 SUR 4'),
+            eyebrow('ÉTAPE 5 SUR 5'),
             const SizedBox(height: 10),
             ...switch (phase) {
+              _BioPhase.failed when approved => [
+                heading('Enregistrement du dossier interrompu'),
+                const SizedBox(height: 12),
+                caption(message ?? 'Réessayez dans un instant.'),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: restart ? () => Navigator.pop(context, true) : run,
+                  child: Text(
+                    restart
+                        ? 'Recommencer l’ouverture de compte'
+                        : 'Réessayer l’enregistrement',
+                  ),
+                ),
+              ],
               _BioPhase.working => [
                 heading('Vérification en cours'),
                 const SizedBox(height: 24),

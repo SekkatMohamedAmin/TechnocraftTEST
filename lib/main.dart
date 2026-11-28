@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
+import 'package:document_scan/document_scan.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:flutter/foundation.dart'
     show
         kIsWeb,
@@ -30,6 +32,7 @@ import 'dart:ui' show ImageFilter;
 import 'app/bea_logo.dart';
 import 'app/private_visibility.dart';
 import 'core/camera/release_capture.dart';
+import 'core/camera/card_scan.dart';
 import 'core/storage/device_unlock_store.dart';
 import 'app/motion.dart';
 import 'core/bank/api_bank_backend.dart';

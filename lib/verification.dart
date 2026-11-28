@@ -40,32 +40,55 @@ class DocumentCapture extends StatelessWidget {
     required this.captures,
     required this.passport,
     required this.onSelect,
+    this.pendingUpload = false,
+    this.frontPhoto,
+    this.backPhoto,
+    this.passportPhoto,
   });
   final int captures;
   final bool passport;
+  final bool pendingUpload;
   final ValueChanged<bool> onSelect;
+  final Uint8List? frontPhoto;
+  final Uint8List? backPhoto;
+  final Uint8List? passportPhoto;
   @override
   Widget build(BuildContext context) {
-    final complete = captures >= (passport ? 1 : 2);
+    final complete = !pendingUpload && captures >= (passport ? 1 : 2);
+    final capturedPhoto = passport
+        ? passportPhoto
+        : captures >= 2
+        ? backPhoto
+        : captures == 1
+        ? frontPhoto
+        : null;
     final sampleAsset = passport
         ? 'assets/passport_sample.png'
         : captures > 0
         ? 'assets/id_verso_sample.png'
         : 'assets/id_recto_sample.png';
     final currentSide = passport
-        ? 'PAGE IDENTITÉ'
-        : captures > 0
-        ? 'VERSO'
+        ? captures > 0
+              ? 'PAGE IDENTITÉ CAPTURÉE'
+              : 'PAGE IDENTITÉ'
+        : captures >= 2
+        ? 'VERSO CAPTURÉ'
+        : captures == 1
+        ? 'RECTO CAPTURÉ'
         : 'RECTO';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         heading(
-          complete
+          pendingUpload
+              ? 'Photo capturée'
+              : complete
               ? 'Document prêt à vérifier'
               : passport
               ? 'Scannez votre passeport'
-              : 'Scannez votre carte d’identité',
+              : captures == 0
+              ? 'Scannez le recto de votre pièce'
+              : 'Scannez le verso de votre pièce',
           size: 22,
         ),
         const SizedBox(height: 8),
@@ -143,7 +166,7 @@ class DocumentCapture extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    complete ? 'TERMINÉ' : currentSide,
+                    currentSide,
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 10,
@@ -168,16 +191,27 @@ class DocumentCapture extends StatelessWidget {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          sampleAsset,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
-                          semanticLabel: passport
-                              ? 'Exemple de page d’identité de passeport'
-                              : captures > 0
-                              ? 'Exemple du verso de la carte d’identité'
-                              : 'Exemple du recto de la carte d’identité',
-                        ),
+                        child: capturedPhoto == null
+                            ? Image.asset(
+                                sampleAsset,
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: passport
+                                    ? 'Exemple de page d’identité de passeport'
+                                    : captures > 0
+                                    ? 'Exemple du verso de la carte d’identité'
+                                    : 'Exemple du recto de la carte d’identité',
+                              )
+                            : Image.memory(
+                                capturedPhoto,
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: passport
+                                    ? 'Page d’identité du passeport capturée'
+                                    : captures >= 2
+                                    ? 'Verso de la carte d’identité capturé'
+                                    : 'Recto de la carte d’identité capturé',
+                              ),
                       ),
                     ),
                   ),
@@ -185,8 +219,14 @@ class DocumentCapture extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                passport
-                    ? 'Placez la page d’identité du passeport dans le cadre.'
+                pendingUpload
+                    ? 'Cette photo doit être transmise pour continuer.'
+                    : passport
+                    ? captures > 0
+                          ? 'Page du passeport enregistrée.'
+                          : 'Placez la page d’identité du passeport dans le cadre.'
+                    : captures == 1
+                    ? 'Recto enregistré. Capturez maintenant le verso.'
                     : 'Les deux côtés de la carte sont requis : recto et verso.',
                 style: const TextStyle(
                   color: Colors.white70,
@@ -200,9 +240,13 @@ class DocumentCapture extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            for (final (idx, label) in [
-              (0, passport ? 'Page identité' : 'Recto'),
-              if (!passport) (1, 'Verso'),
+            for (final (idx, label, photo) in [
+              (
+                0,
+                passport ? 'Page identité' : 'Recto',
+                passport ? passportPhoto : frontPhoto,
+              ),
+              if (!passport) (1, 'Verso', backPhoto),
             ])
               Expanded(
                 child: Padding(
@@ -213,13 +257,25 @@ class DocumentCapture extends StatelessWidget {
                   child: panel(
                     Row(
                       children: [
-                        Icon(
-                          captures > idx
-                              ? Icons.check_circle_outline
-                              : Icons.badge_outlined,
-                          color: captures > idx ? green : muted,
-                          size: 18,
-                        ),
+                        if (photo != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Image.memory(
+                              photo,
+                              width: 32,
+                              height: 32,
+                              fit: BoxFit.cover,
+                              semanticLabel: '$label capturé',
+                            ),
+                          )
+                        else
+                          Icon(
+                            captures > idx
+                                ? Icons.check_circle_outline
+                                : Icons.badge_outlined,
+                            color: captures > idx ? green : muted,
+                            size: 18,
+                          ),
                         const SizedBox(width: 9),
                         Flexible(
                           child: Column(
@@ -303,7 +359,7 @@ class BiometricVerification extends StatelessWidget {
         children: [
           const LinearProgressIndicator(value: 1, color: teal),
           const SizedBox(height: 22),
-          eyebrow('ÉTAPE 4 SUR 4'),
+          eyebrow('ÉTAPE 5 SUR 5'),
           const SizedBox(height: 10),
           heading('Prenez un selfie'),
           const SizedBox(height: 8),
@@ -360,6 +416,182 @@ class BiometricVerification extends StatelessWidget {
   );
 }
 
+class AddressVerificationScreen extends StatefulWidget {
+  const AddressVerificationScreen({
+    super.key,
+    this.kycSessionId,
+    this.personalInformation = const {},
+    this.readAnyFields = false,
+  });
+
+  final String? kycSessionId;
+  final Map<String, String> personalInformation;
+  final bool readAnyFields;
+
+  @override
+  State<AddressVerificationScreen> createState() =>
+      _AddressVerificationScreenState();
+}
+
+class _AddressVerificationScreenState extends State<AddressVerificationScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _edited = <String, String>{};
+  bool _working = false;
+
+  Future<void> _confirmAddress() async {
+    if (_working || !_formKey.currentState!.validate()) return;
+    _formKey.currentState!.save();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _working = true);
+    try {
+      final restart = await open<bool>(
+        context,
+        BiometricVerification(
+          kycSessionId: widget.kycSessionId,
+          personalInformation: {
+            ...widget.personalInformation,
+            ..._edited,
+            'country': 'DZ',
+          }..removeWhere((_, value) => value.isEmpty),
+        ),
+      );
+      if (mounted && restart == true) Navigator.pop(context, true);
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Widget _field(
+    String key,
+    String label, {
+    bool required = false,
+    TextInputType? keyboard,
+    IconData? icon,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextFormField(
+        key: ValueKey(key),
+        initialValue: widget.personalInformation[key] ?? '',
+        keyboardType: keyboard,
+        textInputAction: TextInputAction.next,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: icon == null ? null : Icon(icon),
+        ),
+        onSaved: (value) => _edited[key] = value?.trim() ?? '',
+        validator: (value) {
+          if (required) return _required(value);
+          if (key == 'postal_code' &&
+              value!.trim().isNotEmpty &&
+              !RegExp(r'^\d{5}$').hasMatch(value.trim())) {
+            return 'Saisissez un code postal à 5 chiffres.';
+          }
+          return null;
+        },
+      ),
+    );
+  }
+
+  String? _required(String? value) =>
+      value?.trim().isNotEmpty == true ? null : 'Ce champ est obligatoire.';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      actions: const [beaHeaderLogo],
+      centerTitle: true,
+      title: const Text(
+        'Vérification de l’adresse',
+        style: TextStyle(fontSize: 16, color: ink),
+      ),
+      leading: BackButton(
+        onPressed: _working ? null : () => Navigator.pop(context),
+      ),
+    ),
+    body: SafeArea(
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const LinearProgressIndicator(value: 0.8, color: teal),
+              const SizedBox(height: 22),
+              eyebrow('ÉTAPE 4 SUR 5'),
+              const SizedBox(height: 10),
+              heading('Confirmez votre adresse de résidence'),
+              const SizedBox(height: 8),
+              caption(
+                widget.readAnyFields
+                    ? 'Vérifiez les informations lues sur votre pièce et complétez les champs manquants.'
+                    : 'La lecture automatique n’a identifié aucun champ. Vérifiez vos informations et complétez votre adresse.',
+              ),
+              const SizedBox(height: 22),
+              _field(
+                'address_line',
+                'Numéro et rue',
+                required: true,
+                keyboard: TextInputType.streetAddress,
+                icon: Icons.home_outlined,
+              ),
+              _field(
+                'commune',
+                'Commune',
+                required: true,
+                icon: Icons.location_city_outlined,
+              ),
+              _field(
+                'wilaya',
+                'Wilaya',
+                required: true,
+                icon: Icons.map_outlined,
+              ),
+              _field(
+                'postal_code',
+                'Code postal (facultatif)',
+                keyboard: TextInputType.number,
+              ),
+              const SizedBox(height: 8),
+              heading('Informations de la pièce', size: 19),
+              const SizedBox(height: 14),
+              _field('last_name', 'Nom', required: true),
+              _field('first_name', 'Prénom', required: true),
+              ExpansionTile(
+                title: const Text('Autres informations de la pièce'),
+                tilePadding: EdgeInsets.zero,
+                maintainState: true,
+                initiallyExpanded: cardIdentityLabels.keys
+                    .skip(2)
+                    .any(widget.personalInformation.containsKey),
+                children: [
+                  for (final entry in cardIdentityLabels.entries.skip(2))
+                    _field(entry.key, entry.value),
+                ],
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: _working ? null : _confirmAddress,
+                icon: _working
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check),
+                label: Text('Confirmer et continuer'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class AccountReady extends StatelessWidget {
   const AccountReady({super.key, this.dossierId, this.enrolled = false});
 
@@ -393,7 +625,7 @@ class AccountReady extends StatelessWidget {
                     delay: const Duration(milliseconds: 150),
                     child: Text(
                       dossierId == null
-                          ? 'Bienvenue chez BEA, Ahmed. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
+                          ? 'Bienvenue chez BEA. Votre parcours de démonstration est terminé. Découvrez votre compte de démonstration.'
                           : enrolled
                           ? 'Dossier $dossierId soumis. Votre visage est enrôlé : chaque paiement sera confirmé par un défi vidéo.'
                           : 'Dossier $dossierId soumis. Le serveur n’a pas confirmé l’enrôlement biométrique.',
@@ -447,6 +679,7 @@ class AccountReady extends StatelessWidget {
                               : 'Numéro de mobile (code simulé)',
                           'Pièce d’identité',
                           'Biométrie & vivacité',
+                          'Adresse de résidence',
                         ])
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 9),
