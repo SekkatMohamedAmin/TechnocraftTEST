@@ -376,12 +376,6 @@ void message(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        animationStyle: MediaQuery.disableAnimationsOf(context)
-            ? AnimationStyle.noAnimation
-            : const AnimationStyle(
-                duration: Duration(milliseconds: 300),
-                reverseDuration: Duration(milliseconds: 240),
-              ),
         content: Text(text),
       ),
     );

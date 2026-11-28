@@ -28,6 +28,7 @@ import cv2
 import numpy as np
 
 from ai.detection.face_detector import FaceDetector, load_image
+from ai.liveness.live_guidance import evaluate_live_guidance_frame
 from ai.liveness.passive_pad import PassiveAntiSpoofing
 from ai.pipeline.biometric_pipeline import (
     BiometricModels,
@@ -43,7 +44,7 @@ from ai.quality.quality_assessor import QualityAssessor
 from ai.recognition.face_recognizer import FaceRecognizer
 from app.ai.fixture_registry import FixtureError, FixtureRegistry
 from app.core.config import Settings, settings as default_settings
-from app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
+from app.schemas.kyc import ComponentCheckResult, LiveGuidanceResponse, VerificationOutcomeResponse
 
 logger = logging.getLogger(__name__)
 
@@ -592,6 +593,37 @@ class RealAIVerificationAdapter:
             latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
             passive_anti_spoofing=passive,
             pipeline_result=result.to_dict(),
+        )
+
+    def guide_liveness_frame(self, image_bytes: bytes, target_step: str) -> LiveGuidanceResponse:
+        """Evaluate one preview frame for real-time UX coaching (never an auth decision)."""
+        buf = np.frombuffer(image_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size > 0 else None
+        step = target_step if target_step in ("LEFT", "RIGHT", "CENTER") else "CENTER"
+        if frame is None or frame.size == 0:
+            return LiveGuidanceResponse(
+                face_detected=False,
+                face_count=0,
+                quality_status="UNKNOWN",
+                target_step=step,  # type: ignore[arg-type]
+                step_satisfied=False,
+                hint="NO_FACE",
+                message="Image illisible. Ajustez la caméra.",
+            )
+        with self._lock:
+            self._ensure_models_loaded()
+            assert self._detector is not None
+            res = evaluate_live_guidance_frame(frame, step, self._detector, self._quality_assessor)  # type: ignore[arg-type]
+        return LiveGuidanceResponse(
+            face_detected=res.face_detected,
+            face_count=res.face_count,
+            quality_status=res.quality_status,
+            yaw_ratio=res.yaw_ratio,
+            detected_pose=res.detected_pose,
+            target_step=res.target_step,
+            step_satisfied=res.step_satisfied,
+            hint=res.hint,
+            message=res.message,
         )
 
 

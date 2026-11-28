@@ -107,6 +107,18 @@ class DemoBankBackend extends BankBackend {
       _challenge(_next('lch'));
 
   @override
+  Future<LiveGuidance> guideLivenessFrame(
+    String sessionId, {
+    required ChallengeStep targetStep,
+    required Uint8List jpegBytes,
+  }) async => const LiveGuidance(
+    faceDetected: true,
+    stepSatisfied: true,
+    hint: 'STEP_COMPLETE',
+    message: 'Parfait ! Maintenez cette position…',
+  );
+
+  @override
   Future<KycSession> uploadLivenessVideo(
     String sessionId, {
     required String challengeId,

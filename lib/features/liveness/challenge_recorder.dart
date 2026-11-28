@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 // Keep compatibility with stable Flutter SDKs.
@@ -19,15 +20,23 @@ const _teal = Color(0xff00a9ce);
 /// `image_picker`'s video mode hands over to the system camera app, which
 /// would hide these instructions; the `camera` plugin keeps the preview
 /// inside the app so the prompts can be overlaid and timed.
+typedef GuideFrameCallback =
+    Future<LiveGuidance?> Function(
+      ChallengeStep targetStep,
+      Uint8List jpegBytes,
+    );
+
 class ChallengeRecorder extends StatefulWidget {
   const ChallengeRecorder({
     super.key,
     required this.challenge,
     required this.title,
+    this.onGuideFrame,
   });
 
   final LivenessChallenge challenge;
   final String title;
+  final GuideFrameCallback? onGuideFrame;
 
   /// Time spent facing the camera before the first step.
   static const centreHold = Duration(milliseconds: 1500);
@@ -39,9 +48,14 @@ class ChallengeRecorder extends StatefulWidget {
     BuildContext context,
     LivenessChallenge challenge, {
     required String title,
+    GuideFrameCallback? onGuideFrame,
   }) => Navigator.of(context).push<RecordedVideo>(
     MaterialPageRoute(
-      builder: (_) => ChallengeRecorder(challenge: challenge, title: title),
+      builder: (_) => ChallengeRecorder(
+        challenge: challenge,
+        title: title,
+        onGuideFrame: onGuideFrame,
+      ),
     ),
   );
 
@@ -64,6 +78,10 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
   /// Incremented to cancel an ongoing countdown or recording.
   int run = 0;
 
+  LiveGuidance? _guidance;
+  Timer? _guideTimer;
+  bool _guideBusy = false;
+
   List<ChallengeStep> get steps => widget.challenge.steps;
 
   @override
@@ -71,10 +89,46 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     openCamera();
+    if (widget.onGuideFrame != null) {
+      _guideTimer = Timer.periodic(
+        const Duration(milliseconds: 700),
+        (_) => unawaited(_pollGuidance()),
+      );
+    }
+  }
+
+  Future<void> _pollGuidance() async {
+    final cb = widget.onGuideFrame;
+    final controller = camera;
+    if (cb == null ||
+        _guideBusy ||
+        controller == null ||
+        !controller.value.isInitialized ||
+        (phase != _Phase.ready && phase != _Phase.recording)) {
+      return;
+    }
+    _guideBusy = true;
+    try {
+      final snap = await controller.takePicture();
+      final bytes = await snap.readAsBytes();
+      await releaseCameraFile(snap.path);
+      final target = (phase == _Phase.recording && step >= 0 && step < steps.length)
+          ? steps[step]
+          : ChallengeStep.center;
+      final res = await cb(target, bytes);
+      if (mounted && res != null) {
+        setState(() => _guidance = res);
+      }
+    } catch (_) {
+      // Best-effort UX coaching; ignore platforms where takePicture during recording is unsupported.
+    } finally {
+      _guideBusy = false;
+    }
   }
 
   @override
   void dispose() {
+    _guideTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     run++;
     final controller = camera;
@@ -338,13 +392,36 @@ class _ChallengeRecorderState extends State<ChallengeRecorder>
                                     const SizedBox(width: 10),
                                   ],
                                   Expanded(
-                                    child: Text(
-                                      prompt,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          prompt,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        if (_guidance != null &&
+                                            _guidance!.message.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            _guidance!.stepSatisfied
+                                                ? '✓ ${_guidance!.message}'
+                                                : _guidance!.message,
+                                            style: TextStyle(
+                                              color: _guidance!.stepSatisfied
+                                                  ? const Color(0xff6ee7b7)
+                                                  : const Color(0xfffde68a),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 ],

@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # Passive anti-spoofing (MiniFASNet, DEC-018, demo licence). Missing weights -> fail closed.
     pad_enabled: bool = True
     pad_model_dir: Path = _REPO_ROOT / "ai" / "models"
+    # Optional: route hard AI rejections (REJECTED) to MANUAL_REVIEW for human final say in Staff Portal.
+    route_rejections_to_manual_review: bool = False
 
     # Simulated banking & payment policy (prototype only)
     supported_currency: str = "DZD"

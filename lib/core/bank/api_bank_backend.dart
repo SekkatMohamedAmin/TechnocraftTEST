@@ -136,6 +136,26 @@ class ApiBankBackend extends BankBackend {
       );
 
   @override
+  Future<LiveGuidance> guideLivenessFrame(
+    String sessionId, {
+    required ChallengeStep targetStep,
+    required Uint8List jpegBytes,
+  }) async {
+    final json = await _api.postBytes(
+      '/api/v1/kyc/sessions/${_id(sessionId)}/liveness/guide',
+      bytes: jpegBytes,
+      contentType: 'image/jpeg',
+      query: {'target_step': targetStep.name.toUpperCase()},
+    );
+    return LiveGuidance(
+      faceDetected: json['face_detected'] == true,
+      stepSatisfied: json['step_satisfied'] == true,
+      hint: '${json['hint'] ?? ''}',
+      message: '${json['message'] ?? ''}',
+    );
+  }
+
+  @override
   Future<KycSession> uploadLivenessVideo(
     String sessionId, {
     required String challengeId,

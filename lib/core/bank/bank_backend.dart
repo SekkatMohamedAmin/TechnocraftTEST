@@ -40,6 +40,11 @@ abstract class BankBackend {
     required String contentType,
   });
   Future<LivenessChallenge> issueLivenessChallenge(String sessionId);
+  Future<LiveGuidance> guideLivenessFrame(
+    String sessionId, {
+    required ChallengeStep targetStep,
+    required Uint8List jpegBytes,
+  });
   Future<KycSession> uploadLivenessVideo(
     String sessionId, {
     required String challengeId,
@@ -132,6 +137,19 @@ class RecordedVideo {
   const RecordedVideo({required this.bytes, required this.contentType});
   final Uint8List bytes;
   final String contentType;
+}
+
+class LiveGuidance {
+  const LiveGuidance({
+    required this.faceDetected,
+    required this.stepSatisfied,
+    required this.hint,
+    required this.message,
+  });
+  final bool faceDetected;
+  final bool stepSatisfied;
+  final String hint;
+  final String message;
 }
 
 class DossierSubmission {

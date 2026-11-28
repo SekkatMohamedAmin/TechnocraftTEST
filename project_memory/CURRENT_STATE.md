@@ -1,7 +1,7 @@
 # Current State
 
 **Last Updated**: 2026-11-28
-**Current Phase**: Phase 3 complete (DEC-020): Staff Review Portal backend + React/Vite SPA (`staff_portal/`), following Phase 1 (DEC-018/019) and Phase 2 (accounts + biometric login).
+**Current Phase**: Phase 4 complete (DEC-020): Server-side ICAO 9303 MRZ OCR (Tesseract 5 adapter + TD1/TD3 parser), following Phase 1 (pipeline/PAD), Phase 2 (accounts/biometric login + Flutter wiring), and Phase 3 (Staff Review Portal).
 
 ## What Currently Works (verified in session on 2026-11-28)
 - **AI Workspace (`ai/.venv`)**:

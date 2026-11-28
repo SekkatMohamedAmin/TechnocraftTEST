@@ -137,3 +137,17 @@ class SubmitDossierResponse(BaseModel):
     customer_number: Optional[str] = None
     access_token: Optional[str] = None
     expires_in: Optional[int] = None
+
+
+class LiveGuidanceResponse(BaseModel):
+    """Real-time UX coaching feedback for a single preview frame (not authoritative)."""
+
+    face_detected: bool
+    face_count: int
+    quality_status: Literal["ACCEPTABLE", "REVIEW", "RETAKE_REQUIRED", "UNKNOWN"]
+    yaw_ratio: Optional[float] = None
+    detected_pose: Optional[str] = None
+    target_step: Literal["LEFT", "RIGHT", "CENTER"]
+    step_satisfied: bool
+    hint: str
+    message: str

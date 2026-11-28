@@ -1,5 +1,17 @@
 # Progress Log
 
+## 2026-11-28 — Real-Time AI Active-Challenge Guidance (REST + WebSocket + Flutter)
+- Added `ai/liveness/live_guidance.py` (`evaluate_live_guidance_frame`) reusing `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio`, and `classify_pose` to emit UX coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LEFT`/`TURN_RIGHT`/`FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`).
+- Added `LiveGuidanceResponse` (`schemas/kyc.py`), `RealAIVerificationAdapter.guide_liveness_frame()` (`verification_adapter.py`), and `POST` + `WS /api/v1/kyc/sessions/{session_id}/liveness/guide` (`api/v1/kyc.py`).
+- Wired Flutter `ChallengeRecorder` (`lib/features/liveness/challenge_recorder.dart`) via `BankBackend.guideLivenessFrame()` (`lib/connected.dart`) to display live coaching messages on the camera preview.
+- Added `ai/tests/test_live_guidance.py` and `backend/tests/test_live_guidance_api.py`, and documented the contract in `docs/API_CONTRACT.md` and `docs/AI_PIPELINE.md`.
+
+## 2026-11-28 — Phase 4 Complete (DEC-020: Server-Side ICAO 9303 MRZ OCR)
+- Added `ai/ocr/mrz.py` (ICAO 9303 TD1 3x30 & TD3 2x44 parser with 7-3-1 check-digit validation) and `ai/ocr/tesseract_mrz.py` (OpenCV MRZ band ROI preprocessing + Tesseract 5 subprocess invocation with graceful `UNAVAILABLE` fallback when `tesseract` is not installed).
+- Integrated best-effort MRZ extraction into `kyc_service.attach_document_image()` (attaching `document_metadata["mrz_data"]` when all required document sides are uploaded) and updated `docs/API_CONTRACT.md`.
+- Cleaned up leftover merge conflict markers in `docs/DECISIONS.md`.
+- Added `ai/tests/test_mrz_ocr.py` and `backend/tests/test_mrz_integration.py`.
+
 ## 2026-11-28 — Phase 2 & Phase 3 Complete (DEC-020: Accounts, Biometric Login & Staff Review Portal)
 - Verified AI test suite (`121 passed`) after downloading and SHA-256 verifying `MiniFASNetV2.onnx` and `MiniFASNetV1SE.onnx` in `ai/models/`.
 - Completed Phase 2 backend: `users` & `login_verifications` (`0008_users_and_biometric_login`), onboarding-scoped JWTs, `BEA-XXXXXXXX` customer numbers, biometric Face ID login challenge/verify with 3-attempt lockout (`test_accounts_and_biometric_login.py`).

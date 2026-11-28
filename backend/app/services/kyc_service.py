@@ -9,6 +9,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ai.liveness.active_challenge import generate_challenge
+from ai.ocr.tesseract_mrz import extract_mrz_from_image
 from app.ai.verification_adapter import VerificationAdapter
 from app.core.config import Settings, settings as default_settings
 from app.core.errors import (
@@ -353,7 +354,11 @@ def verify_biometrics(
     if outcome.overall_status == "APPROVED":
         next_state = KYCState.BIOMETRIC_APPROVED.value
     elif outcome.overall_status == "REJECTED":
-        next_state = KYCState.BIOMETRIC_REJECTED.value
+        next_state = (
+            KYCState.MANUAL_REVIEW.value
+            if cfg.route_rejections_to_manual_review
+            else KYCState.BIOMETRIC_REJECTED.value
+        )
     elif (
         is_active_challenge
         and outcome.overall_status in ("INSUFFICIENT_EVIDENCE", "PROCESSING_ERROR")
@@ -805,6 +810,15 @@ def attach_document_image(
         if claimed != 1:
             db.rollback()
             raise InvalidTransitionError(KYCState.DOCUMENTS_SUBMITTED.value, "upload_document_image")
+        mrz_side = "back" if document_type == "national_id" else "front"
+        mrz_key = sides.get(mrz_side)
+        mrz_payload = None
+        if mrz_key:
+            try:
+                mrz_res = extract_mrz_from_image(resolve_storage_key(cfg.biometric_storage_dir, str(mrz_key)))
+                mrz_payload = mrz_res.to_dict()
+            except Exception:
+                mrz_payload = {"status": "ERROR", "detail": "Unexpected MRZ extraction failure.", "fields": None}
         session.state = KYCState.DOCUMENTS_SUBMITTED.value
         session.document_metadata = {
             "document_type": document_type,
@@ -812,6 +826,7 @@ def attach_document_image(
             "source": "upload",
             "sides_received": sorted(sides),
             "recorded_at": now.isoformat(),
+            **({"mrz_data": mrz_payload} if mrz_payload is not None else {}),
         }
     record_audit_event(
         db,

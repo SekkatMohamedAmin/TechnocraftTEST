@@ -34,6 +34,7 @@ def test_openapi_routes_match_documented_contract() -> None:
         ("POST", "/api/v1/kyc/sessions/{session_id}/captures"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/liveness/challenge"),
         ("PUT", "/api/v1/kyc/sessions/{session_id}/liveness/video"),
+        ("POST", "/api/v1/kyc/sessions/{session_id}/liveness/guide"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/biometric/verify"),
         ("POST", "/api/v1/kyc/sessions/{session_id}/submit"),
         ("PUT", "/api/v1/kyc/sessions/{session_id}/documents/{side}"),

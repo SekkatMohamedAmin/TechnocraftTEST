@@ -541,7 +541,7 @@ These endpoints let the designed Flutter screens run against the real backend: r
   - Only permitted when `state == "CREATED"`. Ownership is checked before any bytes are stored.
   - The image header must declare 200–8000 px per side and at most 16 megapixels (checked before decoding). Re-uploading a side replaces it.
   - All sides must share one `document_type`; a different type for the second side gives `409 DOCUMENT_TYPE_MISMATCH`.
-  - When all required sides are present (`national_id`: front + back; `passport`: front), the session moves to `DOCUMENTS_SUBMITTED` with `document_metadata = {document_type, document_country: "DZ", source: "upload", sides_received, recorded_at}`. Storage paths are never returned.
+  - When all required sides are present (`national_id`: front + back; `passport`: front), the session moves to `DOCUMENTS_SUBMITTED` with `document_metadata = {document_type, document_country: "DZ", source: "upload", sides_received, recorded_at, mrz_data?}`. When Tesseract 5 is available on the host, `mrz_data` contains `{status: "PARSED" | "NOT_FOUND" | "UNAVAILABLE" | "ERROR", detail, fields}` from ICAO 9303 TD1/TD3 parsing (best-effort, non-blocking). Storage paths are never returned.
   - The front image is the ID portrait used for face matching. Images are deleted when the session reaches a final state (approved, rejected, manual review) or expires.
 - **Errors**: `401`, `403`, `404`, `409` (`INVALID_STATE_TRANSITION`, `DOCUMENT_TYPE_MISMATCH`), `410`, `413` (`MEDIA_TOO_LARGE`), `415` (`UNSUPPORTED_MEDIA_TYPE`), `422` (`EMPTY_MEDIA`, `MEDIA_SIGNATURE_MISMATCH`, `INVALID_IMAGE`, `DOCUMENT_SIDE_NOT_ALLOWED`, invalid `document_type`/`side`)
 - `permitted_next_actions` in `CREATED`: `["submit_documents", "upload_document_image"]`.
@@ -621,3 +621,11 @@ Staff accounts (`ADMIN` or `REVIEWER`) are CLI-seeded (`python -m app.cli.seed_s
 - `POST /api/v1/staff/kyc/sessions/{session_id}/decision` (`StaffDecisionRequest`: `decision` in `APPROVE | REJECT`, `note`) → `StaffDecisionResponse`. Transitions `MANUAL_REVIEW` to `BIOMETRIC_APPROVED` or `BIOMETRIC_REJECTED` and records a `STAFF_KYC_APPROVED` / `STAFF_KYC_REJECTED` audit event.
 - `GET /api/v1/staff/audit/events?limit=100` → `list[StaffAuditEventItem]`.
 - `POST /api/v1/staff/users/{user_id}/unlock` (`ADMIN` role only) → `{"user_id": "...", "status": "ACTIVE"}`; resets `failed_biometric_logins` for `LOCKED_REVERIFY` accounts.
+
+---
+
+## 11. Real-Time Active-Challenge Guidance (UX Coaching Only)
+
+- `POST /api/v1/kyc/sessions/{session_id}/liveness/guide?target_step=<CENTER|LEFT|RIGHT>` — accepts a raw `image/jpeg` or `image/png` preview frame (max 2 MB) and returns `LiveGuidanceResponse` (`face_detected`, `face_count`, `quality_status`, `yaw_ratio`, `detected_pose`, `target_step`, `step_satisfied`, `hint`, `message`).
+- `WS /api/v1/kyc/sessions/{session_id}/liveness/guide?token=<jwt>` — WebSocket streaming equivalent accepting raw JPEG bytes or JSON `{"target_step": "...", "image_base64": "..."}` and emitting `LiveGuidanceResponse` JSON frames.
+- **Security rule (`REQ-SEC-01`)**: This endpoint provides **UX coaching only** (e.g., *"Approchez-vous"*, *"Tournez encore un peu la tête"*, *"Parfait ! Maintenez cette position…"*). It never returns `verified: true` or replaces `PUT .../liveness/video` + `POST .../biometric/verify`.

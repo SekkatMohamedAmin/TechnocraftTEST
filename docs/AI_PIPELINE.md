@@ -64,3 +64,9 @@ Per PDF Section 5.3, `ai/` must be independently executable and testable:
 - **Pretrained models only** (no training from scratch).
 - Model candidates, licenses, compatibility, and the recommended initial stack are documented in [docs/MODEL_SELECTION.md](MODEL_SELECTION.md).
 - **OCR is secondary (P2)** and must NOT block the core biometric pipeline.
+
+## 5. Real-Time Active-Challenge Guidance (`ai/liveness/live_guidance.py`)
+- `evaluate_live_guidance_frame()` reuses `FaceDetector`, `QualityAssessor`, `compute_yaw_ratio()`, and `classify_pose()` on individual preview frames during recording.
+- Returns UX coaching hints (`NO_FACE`, `MULTIPLE_FACES`, `MOVE_CLOSER`, `IMPROVE_LIGHTING`, `TURN_LEFT` / `TURN_RIGHT` / `FACE_CENTER`, `TURN_MORE`, `STEP_COMPLETE`) with user-facing messages.
+- Exposed via `POST /api/v1/kyc/sessions/{session_id}/liveness/guide` and `WS /api/v1/kyc/sessions/{session_id}/liveness/guide`, and consumed by `ChallengeRecorder` in Flutter.
+- **Security boundary**: Live guidance is strictly UX coaching so users capture usable video on the first attempt; it never replaces the server-side video verification (`PUT .../liveness/video` + `POST .../biometric/verify`).

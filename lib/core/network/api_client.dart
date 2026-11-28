@@ -48,6 +48,21 @@ class ApiClient {
     timeout: timeout,
   );
 
+  Future<Map<String, dynamic>> postBytes(
+    String path, {
+    required Uint8List bytes,
+    required String contentType,
+    Map<String, String>? query,
+    Duration timeout = AppConfig.requestTimeout,
+  }) => _send(
+    'POST',
+    path,
+    bytes: bytes,
+    contentType: contentType,
+    query: query,
+    timeout: timeout,
+  );
+
   Uri _resolve(String path, Map<String, String>? query) {
     final origin = Uri.tryParse(baseUrl);
     if (origin == null ||

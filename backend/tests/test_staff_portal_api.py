@@ -211,3 +211,83 @@ def test_staff_kyc_queue_sse_decision_and_admin_unlock(client: TestClient, db_se
         assert unlocked is not None
         assert unlocked.status == "ACTIVE"
         assert unlocked.failed_biometric_logins == 0
+
+
+def test_route_rejections_to_manual_review(db_session_factory, monkeypatch) -> None:
+    from app.core.config import Settings
+    from app.db.session import get_db
+    from app.main import create_app
+    from app.schemas.kyc import ComponentCheckResult, VerificationOutcomeResponse
+
+    cfg = Settings(
+        app_env="development",
+        dev_auth_enabled=True,
+        biometric_fixtures_enabled=True,
+        jwt_secret_key="test-only-ephemeral-signing-key-32bytes!",
+        liveness_policy="active_challenge",
+        route_rejections_to_manual_review=True,
+    )
+    app = create_app(cfg=cfg)
+
+    def override_get_db():
+        db = db_session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        _, rev_secret = _seed_staff(db_session_factory, "rev_reject_route", "StrongPass!123", "REVIEWER")
+        rev_token = _login_staff(c, "rev_reject_route", "StrongPass!123", rev_secret)
+
+        onb = c.post("/api/v1/auth/onboarding-session")
+        assert onb.status_code == 201
+        headers = {"Authorization": f"Bearer {onb.json()['access_token']}"}
+        sess = c.post("/api/v1/kyc/sessions", json={}, headers=headers)
+        sid = sess.json()["session_id"]
+
+        docs = c.post(
+            f"/api/v1/kyc/sessions/{sid}/documents",
+            json={"document_type": "national_id", "front_fixture_ref": "person_a_1", "back_fixture_ref": "person_a_1"},
+            headers=headers,
+        )
+        assert docs.status_code == 200
+        cap = c.post(
+            f"/api/v1/kyc/sessions/{sid}/captures",
+            json={
+                "selfie_with_id_ref": "person_b_1",
+                "live_video_ref": "synthetic_live_3s",
+                "video_duration_seconds": 3.5,
+                "capture_source": "synthetic_fixture",
+            },
+            headers=headers,
+        )
+        assert cap.status_code == 200
+
+        def fake_verify(**kwargs):
+            chk_pass = ComponentCheckResult(status="PASS", measurable=True, score=0.95, detail="ok")
+            chk_fail = ComponentCheckResult(status="FAIL", measurable=True, score=0.10, detail="mismatch")
+            out = VerificationOutcomeResponse(
+                verification_id="ver_test_reject",
+                overall_status="REJECTED",
+                face_detection=chk_pass,
+                image_quality=chk_pass,
+                identity_similarity=chk_fail,
+                passive_anti_spoofing=chk_pass,
+                temporal_liveness=chk_pass,
+                reason="IDENTITY_MISMATCH",
+                ai_latency_ms=10.0,
+                executed_at=datetime.now(timezone.utc),
+            )
+            out.pipeline_result = {"decision": "FACE_MISMATCH", "face_similarity": 0.10}
+            return out
+
+        monkeypatch.setattr(app.state.verification_adapter, "verify_session", fake_verify)
+        ver = c.post(f"/api/v1/kyc/sessions/{sid}/biometric/verify", headers=headers)
+        assert ver.status_code == 200
+        assert ver.json()["state"] == "MANUAL_REVIEW"
+
+        q = c.get("/api/v1/staff/kyc/queue", headers={"Authorization": f"Bearer {rev_token}"})
+        assert q.status_code == 200
+        assert any(item["session_id"] == sid for item in q.json())

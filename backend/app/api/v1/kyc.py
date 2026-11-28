@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
@@ -14,6 +16,7 @@ from app.db.session import get_db
 from app.schemas.kyc import (
     CreateSessionRequest,
     KYCSessionResponse,
+    LiveGuidanceResponse,
     LivenessChallengeResponse,
     SubmitCapturesRequest,
     SubmitDocumentsRequest,
@@ -21,6 +24,7 @@ from app.schemas.kyc import (
     SubmitDossierResponse,
 )
 from app.security.deps import get_current_user, get_settings
+from app.security.jwt import decode_access_token_claims
 from app.security.users import AuthenticatedUser
 from app.services import kyc_service
 from app.services.media_storage import delete_media, normalize_content_type, store_media_stream, store_video_stream
@@ -201,3 +205,73 @@ def submit_kyc_dossier(
     cfg: Settings = Depends(get_settings),
 ) -> SubmitDossierResponse:
     return kyc_service.submit_dossier(db, session_id, actor_user_id=current_user.user_id, payload=payload, cfg=cfg)
+
+
+@router.post("/sessions/{session_id}/liveness/guide", response_model=LiveGuidanceResponse)
+async def guide_kyc_liveness_frame(
+    session_id: str,
+    request: Request,
+    target_step: Literal["LEFT", "RIGHT", "CENTER"] = Query(default="CENTER"),
+    db: Session = Depends(get_db),
+    adapter: VerificationAdapter = Depends(get_verification_adapter),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    cfg: Settings = Depends(get_settings),
+) -> LiveGuidanceResponse:
+    """Evaluate one preview frame for real-time UX coaching (does not verify liveness)."""
+    await run_in_threadpool(kyc_service.get_session, db, session_id, current_user.user_id, cfg)
+    raw = await request.body()
+    if len(raw) > 2 * 1024 * 1024:
+        raw = b""
+    return await run_in_threadpool(adapter.guide_liveness_frame, raw, target_step)
+
+
+@router.websocket("/sessions/{session_id}/liveness/guide")
+async def guide_kyc_liveness_ws(
+    websocket: WebSocket,
+    session_id: str,
+    token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> None:
+    """WebSocket stream for real-time AI head-turn guidance (UX coaching only)."""
+    cfg: Settings = websocket.app.state.settings
+    auth_header = websocket.headers.get("authorization", "")
+    raw_token = token or (auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else "")
+    if not raw_token:
+        await websocket.close(code=4401)
+        return
+    try:
+        user_id, token_use = decode_access_token_claims(raw_token, cfg=cfg)
+        if token_use == "staff":
+            await websocket.close(code=4403)
+            return
+        kyc_service.get_session(db, session_id, actor_user_id=user_id, cfg=cfg)
+    except Exception:
+        await websocket.close(code=4403)
+        return
+
+    adapter: VerificationAdapter = websocket.app.state.verification_adapter
+    await websocket.accept()
+    try:
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            target_step = "CENTER"
+            raw_bytes = b""
+            if msg.get("bytes") is not None:
+                raw_bytes = msg["bytes"]
+            elif msg.get("text") is not None:
+                try:
+                    data = json.loads(msg["text"])
+                    target_step = str(data.get("target_step", "CENTER"))
+                    b64 = data.get("image_base64", "")
+                    if isinstance(b64, str) and b64:
+                        raw_bytes = base64.b64decode(b64)
+                except Exception:
+                    raw_bytes = b""
+            if len(raw_bytes) > 2 * 1024 * 1024:
+                raw_bytes = b""
+            res = await run_in_threadpool(adapter.guide_liveness_frame, raw_bytes, target_step)
+            await websocket.send_json(res.model_dump())
+    except WebSocketDisconnect:
+        pass

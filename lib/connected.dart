@@ -124,10 +124,16 @@ class _Live extends ChangeNotifier {
   Future<RecordedVideo?> recordChallenge(
     BuildContext context,
     LivenessChallenge challenge,
-    String title,
-  ) =>
+    String title, {
+    GuideFrameCallback? onGuideFrame,
+  }) =>
       capture.challenge?.call(context, challenge, title) ??
-      ChallengeRecorder.record(context, challenge, title: title);
+      ChallengeRecorder.record(
+        context,
+        challenge,
+        title: title,
+        onGuideFrame: onGuideFrame,
+      );
 }
 
 class _LiveScope extends InheritedNotifier<_Live> {
@@ -291,6 +297,11 @@ class _ConnectedBiometricState extends State<_ConnectedBiometric> {
         context,
         challenge,
         'Défi de vivacité',
+        onGuideFrame: (targetStep, jpegBytes) => bank.guideLivenessFrame(
+          id,
+          targetStep: targetStep,
+          jpegBytes: jpegBytes,
+        ),
       );
       if (video == null) {
         show(
