@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     pad_model_dir: Path = _REPO_ROOT / "ai" / "models"
     # Optional: route hard AI rejections (REJECTED) to MANUAL_REVIEW for human final say in Staff Portal.
     route_rejections_to_manual_review: bool = False
+    # Demo-only switch (refused outside BEA_APP_ENV=development): allow skipping server face/liveness check.
+    demo_liveness_bypass: bool = False
 
     # Simulated banking & payment policy (prototype only)
     supported_currency: str = "DZD"
@@ -98,6 +100,8 @@ class Settings(BaseSettings):
         # DEC-015: active-challenge approval relies on fixture ID documents and weak liveness.
         if self.liveness_policy == "active_challenge" and self.app_env.strip().lower() not in ("development", "demo"):
             raise ValueError("BEA_LIVENESS_POLICY=active_challenge is only permitted when BEA_APP_ENV is development or demo.")
+        if self.demo_liveness_bypass and self.app_env.strip().lower() != "development":
+            raise ValueError("BEA_DEMO_LIVENESS_BYPASS=true is only permitted when BEA_APP_ENV=development.")
         return self
 
     def resolve_jwt_secret(self) -> str:

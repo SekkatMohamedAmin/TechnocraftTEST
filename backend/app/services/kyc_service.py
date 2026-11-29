@@ -451,11 +451,10 @@ def submit_dossier(
     cfg: Settings = default_settings,
 ) -> SubmitDossierResponse:
     session = _get_owned_session(db, session_id, actor_user_id, cfg=cfg)
-    if session.state not in (
-        KYCState.BIOMETRIC_APPROVED.value,
-        KYCState.MANUAL_REVIEW.value,
-        KYCState.DOCUMENTS_SUBMITTED.value,
-    ):
+    allowed_submit_states = {KYCState.BIOMETRIC_APPROVED.value, KYCState.MANUAL_REVIEW.value}
+    if cfg.demo_liveness_bypass:
+        allowed_submit_states.add(KYCState.DOCUMENTS_SUBMITTED.value)
+    if session.state not in allowed_submit_states:
         detail = "Biometric verification approval is required before dossier submission."
         record_audit_event(
             db,
